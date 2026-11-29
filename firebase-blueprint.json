@@ -161,6 +161,7 @@
             "subject_update",
             "settings_update",
             "annual_plan_update",
+            "lesson_plan_update",
             "proxy_assigned",
             "proxy_updated",
             "proxy_deleted",
@@ -341,6 +342,44 @@
         "uploadedByName"
       ]
     },
+    "LessonPlan": {
+      "title": "LessonPlan",
+      "description": "Structured Annual Lesson Plan unit/chapter entry per academic year, class, and subject (zero PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "monthOrTerm": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sortOrder": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "chapterTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "topics": { "type": "string", "maxLength": 1500 },
+        "activities": { "type": "string", "maxLength": 1000 },
+        "plannedClasses": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "status": { "type": "string", "enum": ["Completed", "Ongoing", "Upcoming"] },
+        "resourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://.*" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 }
+      },
+      "required": [
+        "id",
+        "academicYear",
+        "className",
+        "subject",
+        "monthOrTerm",
+        "sortOrder",
+        "chapterTitle",
+        "topics",
+        "activities",
+        "plannedClasses",
+        "status",
+        "updatedAt",
+        "updatedByUid",
+        "updatedByName"
+      ]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Read-only connection health check document.",
@@ -388,6 +427,10 @@
     "/lesson_plan_files/{fileId}": {
       "schema": { "$ref": "#/entities/LessonPlanFile" },
       "description": "Word/PDF/Excel lesson plan documents stored individually per file ID and linked from annual_plans."
+    },
+    "/lesson_plans/{planId}": {
+      "schema": { "$ref": "#/entities/LessonPlan" },
+      "description": "Publicly readable Annual Lesson Plan unit/chapter rows editable only by Super Admin and Active Admins."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

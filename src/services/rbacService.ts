@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -21,8 +22,10 @@ import {
   AuditLogEntry,
   DailyAbsenceRecord,
   DayOfWeek,
+  LessonPlanEntry,
   LessonPlanFileDoc,
   LessonPlanFileMeta,
+  LessonPlanStatus,
   ProxyLogEntry,
   ProxyLogStatus,
   SchoolClass,
@@ -913,3 +916,171 @@ export async function deleteLessonPlanFileFromCloud(params: {
     actorRole,
   });
 }
+
+function buildSanitizedLessonPlanDoc(
+  plan: LessonPlanEntry,
+  actorUid: string,
+  actorName: string
+) {
+  const cleanUid = (actorUid || auth.currentUser?.uid || 'admin').slice(0, 128);
+  const cleanName = (actorName.trim() || 'Admin').slice(0, 100);
+  const cleanUrl = (plan.resourceUrl || '').trim().slice(0, 500);
+
+  return stripUndefined({
+    id: plan.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 160),
+    academicYear: (plan.academicYear || '2026').trim().slice(0, 40),
+    className: plan.className.trim().slice(0, 80),
+    subject: plan.subject.trim().slice(0, 120),
+    monthOrTerm: plan.monthOrTerm.trim().slice(0, 80),
+    sortOrder: Math.max(0, Math.min(10000, Math.round(Number(plan.sortOrder) || 0))),
+    chapterTitle: plan.chapterTitle.trim().slice(0, 200),
+    topics: (plan.topics || '').trim().slice(0, 1500),
+    activities: (plan.activities || '').trim().slice(0, 1000),
+    plannedClasses: Math.max(1, Math.min(500, Math.round(Number(plan.plannedClasses) || 1))),
+    status: plan.status,
+    ...(cleanUrl ? { resourceUrl: cleanUrl } : {}),
+    updatedAt: serverTimestamp(),
+    updatedByUid: cleanUid,
+    updatedByName: cleanName,
+  });
+}
+
+export function subscribeLessonPlans(
+  onPlans: (plans: LessonPlanEntry[]) => void,
+  onSyncError?: (msg: string) => void
+): Unsubscribe {
+  const path = 'lesson_plans';
+  const q = query(collection(db, 'lesson_plans'), orderBy('sortOrder', 'asc'), limit(1000));
+  return onSnapshot(
+    q,
+    snap => {
+      const list = snap.docs.map(d => d.data() as LessonPlanEntry);
+      onPlans(list);
+    },
+    err => {
+      console.error('Lesson plans snapshot error:', err);
+      onSyncError?.('বার্ষিক লেসন প্ল্যান সিঙ্ক করতে সমস্যা হয়েছে।');
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch {
+        // Logged structured FirestoreErrorInfo
+      }
+    }
+  );
+}
+
+export async function saveLessonPlanToCloud(params: {
+  plan: LessonPlanEntry;
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+  summary: string;
+}): Promise<void> {
+  const path = `lesson_plans/${params.plan.id}`;
+  const payload = buildSanitizedLessonPlanDoc(params.plan, params.actorUid, params.actorName);
+
+  try {
+    await setDoc(doc(db, 'lesson_plans', payload.id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+
+  await recordAuditLog({
+    action: 'lesson_plan_update',
+    targetSummary: params.summary,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    actorRole: params.actorRole,
+  });
+}
+
+export async function updateLessonPlanStatusInCloud(params: {
+  planId: string;
+  status: LessonPlanStatus;
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+  summary: string;
+}): Promise<void> {
+  const cleanUid = (params.actorUid || auth.currentUser?.uid || 'admin').slice(0, 128);
+  const cleanName = (params.actorName.trim() || 'Admin').slice(0, 100);
+  const path = `lesson_plans/${params.planId}`;
+
+  try {
+    await updateDoc(doc(db, 'lesson_plans', params.planId), {
+      status: params.status,
+      updatedAt: serverTimestamp(),
+      updatedByUid: cleanUid,
+      updatedByName: cleanName,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+
+  await recordAuditLog({
+    action: 'lesson_plan_update',
+    targetSummary: params.summary,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    actorRole: params.actorRole,
+  });
+}
+
+export async function deleteLessonPlanFromCloud(params: {
+  planId: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+  summary: string;
+}): Promise<void> {
+  const path = `lesson_plans/${params.planId}`;
+  try {
+    await deleteDoc(doc(db, 'lesson_plans', params.planId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+
+  await recordAuditLog({
+    action: 'lesson_plan_update',
+    targetSummary: params.summary,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    actorRole: params.actorRole,
+  });
+}
+
+export async function bulkImportLessonPlansToCloud(params: {
+  plans: LessonPlanEntry[];
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+}): Promise<void> {
+  const { plans, actorUid, actorEmail, actorName, actorRole } = params;
+  const CHUNK_SIZE = 350;
+
+  for (let i = 0; i < plans.length; i += CHUNK_SIZE) {
+    const chunk = plans.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach(plan => {
+      const payload = buildSanitizedLessonPlanDoc(plan, actorUid, actorName);
+      batch.set(doc(db, 'lesson_plans', payload.id), payload);
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'lesson_plans');
+    }
+  }
+
+  await recordAuditLog({
+    action: 'lesson_plan_update',
+    targetSummary: `Bulk Import: ${plans.length}টি Annual Lesson Plan এন্ট্রি আপলোড করা হয়েছে`,
+    actorEmail,
+    actorName,
+    actorRole,
+  });
+}
+

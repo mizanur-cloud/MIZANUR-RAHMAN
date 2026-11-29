@@ -13,7 +13,9 @@ import {
   AuditLogEntry,
   DailyAbsenceRecord,
   DayOfWeek,
+  LessonPlanEntry,
   LessonPlanFileMeta,
+  LessonPlanStatus,
   ProxyLogEntry,
   ProxyLogStatus,
   RoutineConflict,
@@ -29,12 +31,14 @@ import {
   loadStoredAnnualPlans,
   loadStoredDailyAbsences,
   loadStoredData,
+  loadStoredLessonPlans,
   loadStoredProxyLogs,
   resetToDefaults,
   saveRoutineSnapshot,
   saveStoredAnnualPlans,
   saveStoredDailyAbsences,
   saveStoredData,
+  saveStoredLessonPlans,
   saveStoredProxyLogs,
 } from './services/storage';
 import { detectAllConflicts } from './services/conflictDetector';
@@ -42,13 +46,16 @@ import { generateSmartTimetable, autoFixRoutine, GenerationOptions, GenerationRe
 import { syncTeacherAssignmentsToClasses, syncClassesToTeachers } from './services/teacherSubjectSync';
 import { useAuth } from './context/AuthContext';
 import {
+  bulkImportLessonPlansToCloud,
   deleteLessonPlanFileFromCloud,
+  deleteLessonPlanFromCloud,
   deleteProxyLogFromCloud,
   fetchLessonPlanFileFromCloud,
   PublishedRoutineMetadata,
   PublishedRoutineSchedule,
   saveAnnualPlanToCloud,
   saveDailyAbsenceToCloud,
+  saveLessonPlanToCloud,
   saveProxyLogToCloud,
   saveRoutineToCloud,
   StaffContactMap,
@@ -56,9 +63,11 @@ import {
   subscribeAnnualPlans,
   subscribeAuditLogs,
   subscribeDailyAbsences,
+  subscribeLessonPlans,
   subscribeProxyLogs,
   subscribePublishedRoutine,
   subscribeStaffContacts,
+  updateLessonPlanStatusInCloud,
   updateProxyLogStatusInCloud,
   uploadLessonPlanFileToCloud,
 } from './services/rbacService';
@@ -160,6 +169,7 @@ export default function App() {
   const [proxyLogs, setProxyLogs] = useState<ProxyLogEntry[]>([]);
   const [dailyAbsences, setDailyAbsences] = useState<Record<string, DailyAbsenceRecord>>({});
   const [annualPlans, setAnnualPlans] = useState<AnnualSubjectPlan[]>(() => loadStoredAnnualPlans());
+  const [lessonPlans, setLessonPlans] = useState<LessonPlanEntry[]>(() => loadStoredLessonPlans());
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [secretRouteRequested, setSecretRouteRequested] = useState<boolean>(() => isSecretControlRoute());
@@ -336,6 +346,17 @@ export default function App() {
       plans => {
         setAnnualPlans(plans);
         saveStoredAnnualPlans(plans);
+      },
+      msg => showNotice(msg)
+    );
+    return () => unsub();
+  }, [showNotice]);
+
+  useEffect(() => {
+    const unsub = subscribeLessonPlans(
+      plans => {
+        setLessonPlans(plans);
+        saveStoredLessonPlans(plans);
       },
       msg => showNotice(msg)
     );
@@ -1806,6 +1827,134 @@ export default function App() {
     }
   };
 
+  const upsertLocalLessonPlan = (nextPlan: LessonPlanEntry) => {
+    setLessonPlans(prev => {
+      const idx = prev.findIndex(p => p.id === nextPlan.id);
+      const next = idx >= 0 ? prev.map((p, i) => (i === idx ? nextPlan : p)) : [...prev, nextPlan];
+      saveStoredLessonPlans(next);
+      return next;
+    });
+  };
+
+  const handleSaveLessonPlan = async (
+    plan: LessonPlanEntry,
+    isNew: boolean,
+    summary: string
+  ) => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin লেসন প্ল্যান পরিবর্তন করতে পারবেন।');
+      return;
+    }
+    upsertLocalLessonPlan(plan);
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await saveLessonPlanToCloud({
+        plan,
+        actorUid: firebaseUser.uid,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+        summary,
+      });
+      showNotice(isNew ? 'নতুন লেসন প্ল্যান যুক্ত হয়েছে।' : 'লেসন প্ল্যান আপডেট হয়েছে।');
+    } catch (err) {
+      console.error('Failed to save lesson plan:', err);
+      showNotice('লেসন প্ল্যান ক্লাউডে সংরক্ষণ করতে সমস্যা হয়েছে।');
+      throw err;
+    }
+  };
+
+  const handleQuickToggleLessonPlanStatus = async (
+    plan: LessonPlanEntry,
+    nextStatus: LessonPlanStatus
+  ) => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: স্ট্যাটাস পরিবর্তনের জন্য Admin লগইন প্রয়োজন।');
+      return;
+    }
+    const prevStatus = plan.status;
+    upsertLocalLessonPlan({
+      ...plan,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+      updatedByUid: firebaseUser.uid,
+      updatedByName: displayName,
+    });
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await updateLessonPlanStatusInCloud({
+        planId: plan.id,
+        status: nextStatus,
+        actorUid: firebaseUser.uid,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+        summary: `Lesson Plan (${plan.className} · ${plan.subject}): "${plan.chapterTitle}" → ${nextStatus}`,
+      });
+      showNotice(`স্ট্যাটাস "${nextStatus}" হিসেবে আপডেট হয়েছে।`);
+    } catch (err) {
+      upsertLocalLessonPlan({ ...plan, status: prevStatus });
+      console.error('Failed to update lesson plan status:', err);
+      showNotice('স্ট্যাটাস আপডেট করতে সমস্যা হয়েছে।');
+    }
+  };
+
+  const handleDeleteLessonPlan = async (plan: LessonPlanEntry) => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: লেসন প্ল্যান মুছতে Admin লগইন প্রয়োজন।');
+      return;
+    }
+    setLessonPlans(prev => {
+      const next = prev.filter(p => p.id !== plan.id);
+      saveStoredLessonPlans(next);
+      return next;
+    });
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await deleteLessonPlanFromCloud({
+        planId: plan.id,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+        summary: `Lesson Plan Delete (${plan.className} · ${plan.subject}): ${plan.chapterTitle}`,
+      });
+      showNotice(`"${plan.chapterTitle}" মুছে ফেলা হয়েছে।`);
+    } catch (err) {
+      upsertLocalLessonPlan(plan);
+      console.error('Failed to delete lesson plan:', err);
+      showNotice('লেসন প্ল্যান মুছতে সমস্যা হয়েছে।');
+    }
+  };
+
+  const handleBulkImportLessonPlans = async (plans: LessonPlanEntry[]) => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: বাল্ক ইমপোর্ট করতে Admin লগইন প্রয়োজন।');
+      return;
+    }
+    setLessonPlans(prev => {
+      const byId = new Map<string, LessonPlanEntry>();
+      prev.forEach(p => byId.set(p.id, p));
+      plans.forEach(p => byId.set(p.id, p));
+      const next = Array.from(byId.values());
+      saveStoredLessonPlans(next);
+      return next;
+    });
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await bulkImportLessonPlansToCloud({
+        plans,
+        actorUid: firebaseUser.uid,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+      });
+      showNotice(`${plans.length}টি লেসন প্ল্যান এন্ট্রি সফলভাবে আপলোড হয়েছে।`);
+    } catch (err) {
+      console.error('Failed to bulk import lesson plans:', err);
+      showNotice('বাল্ক ইমপোর্ট ক্লাউডে সংরক্ষণ করতে সমস্যা হয়েছে।');
+    }
+  };
+
   const routeAccessDenied = authReady && secretRouteRequested && !isSuperAdmin;
 
   const handleSelectTab = (tab: WorkspaceTab) => {
@@ -2106,6 +2255,11 @@ export default function App() {
                   onUploadLessonPlanFile={handleUploadLessonPlanFile}
                   onDownloadLessonPlanFile={handleDownloadLessonPlanFile}
                   onDeleteLessonPlanFile={handleDeleteLessonPlanFile}
+                  lessonPlans={lessonPlans}
+                  onSaveLessonPlan={handleSaveLessonPlan}
+                  onQuickToggleLessonPlanStatus={handleQuickToggleLessonPlanStatus}
+                  onDeleteLessonPlan={handleDeleteLessonPlan}
+                  onBulkImportLessonPlans={handleBulkImportLessonPlans}
                 />
               )}
 

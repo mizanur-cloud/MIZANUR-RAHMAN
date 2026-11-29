@@ -1,5 +1,5 @@
 import { INITIAL_CLASSES, INITIAL_SETTINGS, INITIAL_SUBJECTS, INITIAL_TEACHERS, INITIAL_TIMETABLE_ENTRIES } from '../data/initialData';
-import { AnnualSubjectPlan, DailyAbsenceRecord, ProxyLogEntry, RoutineSnapshot, SchoolClass, SchoolSettings, Subject, Teacher, TimetableEntry } from '../types';
+import { AnnualSubjectPlan, DailyAbsenceRecord, LessonPlanEntry, ProxyLogEntry, RoutineSnapshot, SchoolClass, SchoolSettings, Subject, Teacher, TimetableEntry } from '../types';
 import { syncTeacherAssignmentsToClasses } from './teacherSubjectSync';
 import { isPlayOrNursery } from './parallelSubjects';
 
@@ -12,6 +12,7 @@ const STORAGE_KEYS = {
   PROXY_LOGS: 'school_routine_proxy_logs_v1',
   DAILY_ABSENCES: 'school_routine_daily_absences_v1',
   ANNUAL_PLANS: 'school_routine_annual_plans_v1',
+  LESSON_PLANS: 'school_routine_lesson_plans_v1',
   POLICY_V2: 'school_routine_policy_v2_migrated',
   POLICY_V3: 'school_routine_policy_v3_migrated',
   POLICY_V4: 'school_routine_policy_v4_migrated',
@@ -442,6 +443,25 @@ export function loadStoredAnnualPlans(): AnnualSubjectPlan[] {
 export function saveStoredAnnualPlans(plans: AnnualSubjectPlan[]): void {
   try {
     localStorage.setItem(STORAGE_KEYS.ANNUAL_PLANS, JSON.stringify(plans));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadStoredLessonPlans(): LessonPlanEntry[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.LESSON_PLANS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LessonPlanEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredLessonPlans(plans: LessonPlanEntry[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.LESSON_PLANS, JSON.stringify(plans));
   } catch {
     // Ignore storage quota errors
   }

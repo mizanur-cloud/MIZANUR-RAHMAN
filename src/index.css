@@ -143,7 +143,21 @@
   }
 
   table {
-    page-break-inside: avoid;
+    page-break-inside: auto;
     border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
   }
 }

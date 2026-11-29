@@ -142,6 +142,7 @@ service cloud.firestore {
           'subject_update',
           'settings_update',
           'annual_plan_update',
+          'lesson_plan_update',
           'proxy_assigned',
           'proxy_updated',
           'proxy_deleted',
@@ -273,6 +274,38 @@ service cloud.firestore {
         && data.uploadedAt is timestamp
         && data.uploadedByUid is string && data.uploadedByUid.size() >= 1 && data.uploadedByUid.size() <= 128
         && data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 100;
+    }
+
+    function isValidLessonPlan(data) {
+      return data.keys().hasAll([
+          'id', 'academicYear', 'className', 'subject', 'monthOrTerm', 'sortOrder',
+          'chapterTitle', 'topics', 'activities', 'plannedClasses', 'status',
+          'updatedAt', 'updatedByUid', 'updatedByName'
+        ])
+        && data.keys().hasOnly([
+          'id', 'academicYear', 'className', 'subject', 'monthOrTerm', 'sortOrder',
+          'chapterTitle', 'topics', 'activities', 'plannedClasses', 'status',
+          'resourceUrl', 'updatedAt', 'updatedByUid', 'updatedByName'
+        ])
+        && isValidId(data.id)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 40
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 80
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120
+        && data.monthOrTerm is string && data.monthOrTerm.size() >= 1 && data.monthOrTerm.size() <= 80
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 200
+        && data.topics is string && data.topics.size() <= 1500
+        && data.activities is string && data.activities.size() <= 1000
+        && data.plannedClasses is int && data.plannedClasses >= 1 && data.plannedClasses <= 500
+        && data.status in ['Completed', 'Ongoing', 'Upcoming']
+        && (!('resourceUrl' in data) || (
+          data.resourceUrl is string
+          && data.resourceUrl.size() <= 500
+          && (data.resourceUrl == '' || data.resourceUrl.matches('^https?://.*'))
+        ))
+        && data.updatedAt is timestamp
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 100;
     }
 
     // 4. Collection Match Blocks
@@ -525,6 +558,40 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/annual_plans/$(incoming().planId));
       allow update: if false;
       allow delete: if isValidId(fileId) && canEditRoutine();
+    }
+
+    // Annual Lesson Plan Module (zero PII; publicly readable syllabus rows, Admin/Super Admin editable)
+    match /lesson_plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(planId)
+        && isValidLessonPlan(incoming())
+        && incoming().id == planId
+        && incoming().updatedAt == request.time
+        && incoming().updatedByUid == request.auth.uid
+        && isVerifiedUser()
+        && canEditRoutine();
+      allow update: if isSignedIn()
+        && isValidId(planId)
+        && isValidLessonPlan(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().updatedByUid == request.auth.uid
+        && isVerifiedUser()
+        && canEditRoutine()
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'updatedByUid', 'updatedByName'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'academicYear', 'className', 'subject', 'monthOrTerm', 'sortOrder',
+            'chapterTitle', 'topics', 'activities', 'plannedClasses', 'status',
+            'resourceUrl', 'updatedAt', 'updatedByUid', 'updatedByName'
+          ])
+        );
+      allow delete: if isValidId(planId) && isVerifiedUser() && canEditRoutine();
     }
 
     // Firestore connectivity check document

@@ -3,7 +3,9 @@ import {
   AnnualSubjectPlan,
   AnnualTopicItem,
   DayOfWeek,
+  LessonPlanEntry,
   LessonPlanFileMeta,
+  LessonPlanStatus,
   SchoolClass,
   SchoolSettings,
   Subject,
@@ -49,6 +51,7 @@ import {
   suggestAnnualClassTotal,
   validateLessonPlanCandidate,
 } from '../services/annualPlanUtils';
+import { AnnualLessonPlanModule } from './AnnualLessonPlanModule';
 
 interface AnnualPlanDashboardViewProps {
   classes: SchoolClass[];
@@ -75,6 +78,11 @@ interface AnnualPlanDashboardViewProps {
     fileMeta: LessonPlanFileMeta,
     summary: string
   ) => Promise<void>;
+  lessonPlans: LessonPlanEntry[];
+  onSaveLessonPlan: (plan: LessonPlanEntry, isNew: boolean, summary: string) => Promise<void>;
+  onQuickToggleLessonPlanStatus: (plan: LessonPlanEntry, nextStatus: LessonPlanStatus) => Promise<void>;
+  onDeleteLessonPlan: (plan: LessonPlanEntry) => Promise<void>;
+  onBulkImportLessonPlans: (plans: LessonPlanEntry[]) => Promise<void>;
 }
 
 export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = ({
@@ -93,8 +101,14 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   onUploadLessonPlanFile,
   onDownloadLessonPlanFile,
   onDeleteLessonPlanFile,
+  lessonPlans,
+  onSaveLessonPlan,
+  onQuickToggleLessonPlanStatus,
+  onDeleteLessonPlan,
+  onBulkImportLessonPlans,
 }) => {
   const { isMobileView } = useViewMode();
+  const [viewMode, setViewMode] = useState<'syllabus' | 'tracker'>('syllabus');
   const activeClass = classes.find(c => c.id === selectedClassId) || classes[0];
   const academicYear = settings.academicYear || String(new Date().getFullYear());
 
@@ -605,8 +619,53 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
 
   return (
     <div className="space-y-4">
-      {/* Top Workspace Header & Class Selector */}
-      <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-4 space-y-3">
+      {/* Sub-module Switcher: Annual Lesson Plan vs Subject Class Counter & Files */}
+      <div className="no-print bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-1.5 inline-flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setViewMode('syllabus')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+            viewMode === 'syllabus'
+              ? 'bg-[#145343] text-white'
+              : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          <span>বার্ষিক লেসন প্ল্যান (Lesson Plan)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setViewMode('tracker')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+            viewMode === 'tracker'
+              ? 'bg-[#145343] text-white'
+              : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800'
+          }`}
+        >
+          <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+          <span>বিষয়ভিত্তিক ক্লাস কাউন্টার ও ফাইল</span>
+        </button>
+      </div>
+
+      {viewMode === 'syllabus' ? (
+        <AnnualLessonPlanModule
+          classes={classes}
+          subjects={subjects}
+          settings={settings}
+          lessonPlans={lessonPlans}
+          actorUid={actorUid}
+          actorName={actorName}
+          readOnly={readOnly}
+          onSaveLessonPlan={onSaveLessonPlan}
+          onQuickToggleStatus={onQuickToggleLessonPlanStatus}
+          onDeleteLessonPlan={onDeleteLessonPlan}
+          onBulkImportLessonPlans={onBulkImportLessonPlans}
+        />
+      ) : (
+        <>
+          {/* Top Workspace Header & Class Selector */}
+          <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-base sm:text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
@@ -1463,6 +1522,8 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

@@ -249,6 +249,26 @@ export interface LessonPlanFileDoc {
   uploadedByName: string;
 }
 
+export type LessonPlanStatus = 'Completed' | 'Ongoing' | 'Upcoming';
+
+export interface LessonPlanEntry {
+  id: string;
+  academicYear: string;
+  className: string; // Play to Class 10
+  subject: string;
+  monthOrTerm: string;
+  sortOrder: number;
+  chapterTitle: string;
+  topics: string;
+  activities: string;
+  plannedClasses: number;
+  status: LessonPlanStatus;
+  resourceUrl?: string;
+  updatedAt: any;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
 // 3-Tier Role-Based Access Control (RBAC) & Audit Trail
 export type UserRole = 'super_admin' | 'admin' | 'viewer';
 export type AdminStatus = 'active' | 'paused' | 'blocked';
@@ -279,6 +299,7 @@ export type AuditActionType =
   | 'subject_update'
   | 'settings_update'
   | 'annual_plan_update'
+  | 'lesson_plan_update'
   | 'proxy_assigned'
   | 'proxy_updated'
   | 'proxy_deleted'
