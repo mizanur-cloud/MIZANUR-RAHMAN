@@ -283,7 +283,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
             </div>
 
             {/* Scrollable Body */}
-            <div className="p-4 space-y-4 overflow-y-auto">
+            <div className="p-4 space-y-4 overflow-y-auto mobile-scroll-smooth">
               {/* View Switcher Action Banner */}
               <div className="p-3 rounded-2xl bg-[#f7f5f0] dark:bg-slate-900 border border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3">
                 <div className="min-w-0">

@@ -4,6 +4,7 @@ import { X, Settings as SettingsIcon, RotateCcw, Download, Upload, Lock, Plus, T
 import { AppState, deleteRoutineSnapshot, exportBackupJSON, importBackupJSON, loadRoutineSnapshots, saveRoutineSnapshot } from '../services/storage';
 import { isHinduReligionTeacher } from '../services/parallelSubjects';
 import { DEFAULT_DAILY_MAX_PERIODS, DEFAULT_MAX_WORKING_DAYS } from '../services/workloadService';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRestoreSnapshot,
   onApplyGlobalWorkloadLimits,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const [schoolName, setSchoolName] = useState(settings.schoolName);
   const [academicYear, setAcademicYear] = useState(settings.academicYear);
   const [schoolAddress, setSchoolAddress] = useState(settings.schoolAddress);
@@ -241,33 +243,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-2xl max-h-[90vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              <SettingsIcon className="w-5 h-5" />
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-6 py-4'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 shrink-0">
+              <SettingsIcon className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                School & Bell Schedule Settings
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                {isCompactMobile ? 'School & Bell Settings' : 'School & Bell Schedule Settings'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                 School branding, working days, and period timing bell schedule.
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSave} className="p-6 overflow-y-auto space-y-5 flex-1">
+        <form
+          onSubmit={handleSave}
+          className={`${isCompactMobile ? 'p-4' : 'p-6'} overflow-y-auto mobile-scroll-smooth space-y-5 flex-1`}
+        >
           {statusMessage && (
             <div
               className={`px-3.5 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 ${
@@ -291,7 +316,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
               School Header & Identification
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={`grid gap-3 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   School Name
@@ -436,83 +461,151 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  <tr>
-                    <th className="py-2.5 px-3 font-semibold">পিরিয়ড নাম (Period)</th>
-                    <th className="py-2.5 px-3 font-semibold">শুরু (Start)</th>
-                    <th className="py-2.5 px-3 font-semibold">শেষ (End)</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">টিফিন বিরতি (লক 🔒)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {periodTimings.map((p, idx) => {
-                    const isTiffin = Boolean(p.isBreak || p.isLocked);
-                    return (
-                      <tr
-                        key={p.periodIndex}
-                        className={`transition-colors ${
-                          isTiffin
-                            ? 'bg-amber-50/70 dark:bg-amber-950/30 font-medium'
-                            : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/20'
-                        }`}
-                      >
-                        <td className="py-2 px-3">
-                          <div className="flex items-center gap-2">
-                            <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-[10px] font-bold flex items-center justify-center shrink-0">
-                              {p.periodIndex}
-                            </span>
-                            <input
-                              type="text"
-                              value={p.label}
-                              onChange={e => handleTimingChange(idx, 'label', e.target.value)}
-                              className="w-full px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs font-semibold"
-                            />
-                          </div>
-                        </td>
-                        <td className="py-2 px-3">
+            {isCompactMobile ? (
+              <div className="space-y-2">
+                {periodTimings.map((p, idx) => {
+                  const isTiffin = Boolean(p.isBreak || p.isLocked);
+                  return (
+                    <div
+                      key={p.periodIndex}
+                      className={`p-3 rounded-xl border space-y-2.5 ${
+                        isTiffin
+                          ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
+                          : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                          {p.periodIndex}
+                        </span>
+                        <input
+                          type="text"
+                          value={p.label}
+                          onChange={e => handleTimingChange(idx, 'label', e.target.value)}
+                          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="block text-[10px] font-medium text-slate-500 mb-0.5">শুরু (Start)</span>
                           <input
                             type="text"
                             value={p.startTime}
                             onChange={e => handleTimingChange(idx, 'startTime', e.target.value)}
-                            className="w-24 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs font-mono"
+                            className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-slate-100"
                           />
-                        </td>
-                        <td className="py-2 px-3">
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-medium text-slate-500 mb-0.5">শেষ (End)</span>
                           <input
                             type="text"
                             value={p.endTime}
                             onChange={e => handleTimingChange(idx, 'endTime', e.target.value)}
-                            className="w-24 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs font-mono"
+                            className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-slate-100"
                           />
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleBreak(idx)}
-                            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 mx-auto ${
-                              isTiffin
-                                ? 'bg-amber-600 text-white shadow-xs hover:bg-amber-700'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
-                            }`}
-                          >
-                            {isTiffin ? (
-                              <>
-                                <Lock className="w-3.5 h-3.5 text-white" />
-                                <span>টিফিন লক (Break)</span>
-                              </>
-                            ) : (
-                              <span>সাধারণ ক্লাস</span>
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBreak(idx)}
+                        className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                          isTiffin
+                            ? 'bg-amber-600 text-white shadow-xs hover:bg-amber-700'
+                            : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {isTiffin ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5 text-white" />
+                            <span>টিফিন লক (Break)</span>
+                          </>
+                        ) : (
+                          <span>সাধারণ ক্লাস (টিফিন করতে ট্যাপ করুন)</span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    <tr>
+                      <th className="py-2.5 px-3 font-semibold">পিরিয়ড নাম (Period)</th>
+                      <th className="py-2.5 px-3 font-semibold">শুরু (Start)</th>
+                      <th className="py-2.5 px-3 font-semibold">শেষ (End)</th>
+                      <th className="py-2.5 px-3 font-semibold text-center">টিফিন বিরতি (লক 🔒)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {periodTimings.map((p, idx) => {
+                      const isTiffin = Boolean(p.isBreak || p.isLocked);
+                      return (
+                        <tr
+                          key={p.periodIndex}
+                          className={`transition-colors ${
+                            isTiffin
+                              ? 'bg-amber-50/70 dark:bg-amber-950/30 font-medium'
+                              : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/20'
+                          }`}
+                        >
+                          <td className="py-2 px-3">
+                            <div className="flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {p.periodIndex}
+                              </span>
+                              <input
+                                type="text"
+                                value={p.label}
+                                onChange={e => handleTimingChange(idx, 'label', e.target.value)}
+                                className="w-full px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs font-semibold"
+                              />
+                            </div>
+                          </td>
+                          <td className="py-2 px-3">
+                            <input
+                              type="text"
+                              value={p.startTime}
+                              onChange={e => handleTimingChange(idx, 'startTime', e.target.value)}
+                              className="w-24 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs font-mono"
+                            />
+                          </td>
+                          <td className="py-2 px-3">
+                            <input
+                              type="text"
+                              value={p.endTime}
+                              onChange={e => handleTimingChange(idx, 'endTime', e.target.value)}
+                              className="w-24 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs font-mono"
+                            />
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleBreak(idx)}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 mx-auto ${
+                                isTiffin
+                                  ? 'bg-amber-600 text-white shadow-xs hover:bg-amber-700'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                              }`}
+                            >
+                              {isTiffin ? (
+                                <>
+                                  <Lock className="w-3.5 h-3.5 text-white" />
+                                  <span>টিফিন লক (Break)</span>
+                                </>
+                              ) : (
+                                <span>সাধারণ ক্লাস</span>
+                              )}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <p className="text-[11px] text-slate-500">
               💡 <strong>টিফিন বিরতি ও লক সিস্টেম:</strong> যেকোনো পিরিয়ডকে টিফিন লক হিসেবে নির্বাচন করলে ঐ সময়ে সব শ্রেণির জন্য ক্লাস লক থাকবে এবং রুটিনে কোনো ক্লাস শিডিউল হবে না।
             </p>
@@ -532,7 +625,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20">
+            <div className={`grid gap-3 p-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Hindu Combined Room
@@ -637,7 +730,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl border border-[#bfd5cc] dark:border-emerald-900/60 bg-[#eef5f2]/60 dark:bg-emerald-950/20">
+            <div className={`grid gap-3 p-3 rounded-xl border border-[#bfd5cc] dark:border-emerald-900/60 bg-[#eef5f2]/60 dark:bg-emerald-950/20 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Default Max Daily Classes (দৈনিক সর্বোচ্চ পিরিয়ড)

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface HelpAndInstallModalProps {
   isOpen: boolean;
@@ -43,6 +44,7 @@ export const HelpAndInstallModal: React.FC<HelpAndInstallModalProps> = ({
   onOpenSettings,
   canEdit = true,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const [activeSubTab, setActiveSubTab] = useState<'apk' | 'usage'>('apk');
   const [copiedLink, setCopiedLink] = useState(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -61,63 +63,87 @@ export const HelpAndInstallModal: React.FC<HelpAndInstallModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 sm:p-6 overflow-y-auto animate-fade-in">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-black/60 backdrop-blur-xs animate-fade-in ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4 sm:p-6'
+      }`}
+    >
+      <div
+        className={`relative w-full flex flex-col bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-4xl max-h-[92vh] rounded-2xl'
+        }`}
+      >
         
         {/* Header */}
-        <div className="px-6 py-4.5 bg-[#145343] text-white flex items-center justify-between shrink-0 border-b border-[#d4a34a]/40">
-          <div className="flex items-center gap-3">
-            <SchoolCrestLogo className="w-10 h-10 shrink-0" />
-            <div>
-              <h2 className="text-lg font-bold tracking-tight text-white flex items-center gap-2">
-                সহায়িকা ও মোবাইল অ্যাপ (APK/PWA) ইনস্টল গাইড
+        <div
+          className={`bg-[#145343] text-white flex items-center justify-between gap-2 shrink-0 border-b border-[#d4a34a]/40 ${
+            isCompactMobile ? 'px-4 py-3.5' : 'px-6 py-4.5'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <SchoolCrestLogo className="w-9 h-9 sm:w-10 sm:h-10 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-lg font-bold tracking-tight text-white truncate">
+                {isCompactMobile ? 'সহায়িকা ও মোবাইল অ্যাপ গাইড' : 'সহায়িকা ও মোবাইল অ্যাপ (APK/PWA) ইনস্টল গাইড'}
               </h2>
-              <p className="text-xs text-emerald-100 font-medium mt-0.5">
+              <p className="text-[11px] sm:text-xs text-emerald-100 font-medium mt-0.5 truncate">
                 User Guide & Mobile App (APK / Android Install) Instructions
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0"
             title="বন্ধ করুন"
+            aria-label="Close modal"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-6 gap-3 shrink-0">
+        <div
+          className={`flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 gap-2 shrink-0 overflow-x-auto scrollbar-none ${
+            isCompactMobile ? 'px-3' : 'px-6 gap-3'
+          }`}
+        >
           <button
+            type="button"
             onClick={() => setActiveSubTab('apk')}
-            className={`flex items-center gap-2 py-3 px-3 text-sm font-semibold border-b-2 transition-all ${
+            className={`flex items-center gap-2 py-3 px-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
               activeSubTab === 'apk'
                 ? 'border-[#145343] text-[#145343] dark:border-emerald-400 dark:text-emerald-400 bg-white dark:bg-slate-900 rounded-t-lg -mb-px shadow-xs'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Smartphone className="w-4 h-4 text-[#145343] dark:text-emerald-400" />
-            <span>মোবাইল অ্যাপ (APK / PWA) ইনস্টল</span>
-            <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
-              Android & iOS
-            </span>
+            <Smartphone className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+            <span>মোবাইল অ্যাপ (APK / PWA)</span>
+            {!isCompactMobile && (
+              <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
+                Android & iOS
+              </span>
+            )}
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveSubTab('usage')}
-            className={`flex items-center gap-2 py-3 px-3 text-sm font-semibold border-b-2 transition-all ${
+            className={`flex items-center gap-2 py-3 px-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
               activeSubTab === 'usage'
                 ? 'border-[#145343] text-[#145343] dark:border-emerald-400 dark:text-emerald-400 bg-white dark:bg-slate-900 rounded-t-lg -mb-px shadow-xs'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <BookOpen className="w-4 h-4 text-[#145343] dark:text-emerald-400" />
-            <span>ওয়েবসাইট ব্যবহারের নিয়মাবলী (User Guide)</span>
+            <BookOpen className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+            <span>ব্যবহারের নিয়মাবলী (Guide)</span>
           </button>
         </div>
 
         {/* Tab Content Body */}
-        <div className="p-6 overflow-y-auto space-y-6 text-slate-700 dark:text-slate-300 text-sm leading-relaxed">
+        <div className={`${isCompactMobile ? 'p-4' : 'p-6'} overflow-y-auto mobile-scroll-smooth space-y-6 text-slate-700 dark:text-slate-300 text-sm leading-relaxed flex-1`}>
           
           {/* TAB 1: APK & Mobile App Installation */}
           {activeSubTab === 'apk' && (
@@ -171,7 +197,7 @@ export const HelpAndInstallModal: React.FC<HelpAndInstallModalProps> = ({
               </div>
 
               {/* Highlight Banner: 1-Click PWA Web App Install */}
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-[#145343] to-[#0f3f33] text-white shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+              <div className={`p-5 rounded-2xl bg-gradient-to-r from-[#145343] to-[#0f3f33] text-white shadow-md flex flex-col items-start justify-between gap-5 ${isCompactMobile ? '' : 'md:flex-row md:items-center'}`}>
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <Smartphone className="w-5 h-5 text-[#d4a34a] shrink-0" />
@@ -226,7 +252,7 @@ export const HelpAndInstallModal: React.FC<HelpAndInstallModalProps> = ({
                   <span>অ্যান্ড্রয়েড ফোনে অ্যাপটি ব্যবহারের সহজ উপায়:</span>
                 </h4>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div className={`grid gap-3.5 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'}`}>
                   <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col justify-between">
                     <div>
                       <div className="w-7 h-7 rounded-lg bg-[#145343] text-white font-bold flex items-center justify-center text-xs mb-2.5">
@@ -313,7 +339,7 @@ export const HelpAndInstallModal: React.FC<HelpAndInstallModalProps> = ({
               </div>
 
               {/* Advantages of PWA Web App */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className={`grid gap-3 pt-1 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
                 <div className="p-3 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
                   <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-semibold text-xs mb-1">
                     <Zap className="w-3.5 h-3.5" />
@@ -359,7 +385,7 @@ export const HelpAndInstallModal: React.FC<HelpAndInstallModalProps> = ({
               </div>
 
               {/* Feature Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={`grid gap-4 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
                 
                 {/* 1. Class Routine */}
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-2">

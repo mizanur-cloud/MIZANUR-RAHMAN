@@ -92,7 +92,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
   onDeleteLessonPlan,
   onBulkImportLessonPlans,
 }) => {
-  const { isMobileView } = useViewMode();
+  const { isMobileView, isCompactMobile } = useViewMode();
   const defaultAcademicYear = settings.academicYear || String(new Date().getFullYear());
 
   // Filter Bar state
@@ -934,33 +934,50 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
       {/* Add / Edit Lesson Plan Modal */}
       {isFormModalOpen && !readOnly && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className={`no-print fixed inset-0 z-50 flex justify-center bg-slate-950/60 backdrop-blur-xs ${
+            isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+          }`}
           onClick={() => !isSubmittingForm && setIsFormModalOpen(false)}
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] bg-white dark:bg-[#141a20] rounded-2xl border border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            className={`w-full bg-white dark:bg-[#141a20] border border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden ${
+              isCompactMobile
+                ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+                : 'max-w-2xl max-h-[90vh] rounded-2xl'
+            }`}
           >
-            <div className="px-5 py-4 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-stone-900 dark:text-white">
+            {isCompactMobile && (
+              <div className="w-10 h-1 rounded-full bg-stone-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+            )}
+
+            <div
+              className={`border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 ${
+                isCompactMobile ? 'px-4 py-3' : 'px-5 py-4'
+              }`}
+            >
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white truncate">
                   {editingEntry ? 'লেসন প্ল্যান এডিট করুন' : 'নতুন লেসন প্ল্যান যোগ করুন'}
                 </h3>
-                <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5">
+                <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 truncate">
                   শ্রেণি, বিষয়, অধ্যায় এবং পাঠ পরিকল্পনা নির্ধারণ করুন
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => !isSubmittingForm && setIsFormModalOpen(false)}
-                className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-slate-800"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-slate-800 shrink-0"
                 aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-5 space-y-4 overflow-y-auto">
+            <form
+              onSubmit={handleFormSubmit}
+              className={`${isCompactMobile ? 'p-4' : 'p-5'} space-y-4 overflow-y-auto mobile-scroll-smooth flex-1`}
+            >
               {formError && (
                 <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -968,7 +985,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className={`grid gap-3 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold text-stone-700 dark:text-slate-300">
                     Academic Year *
@@ -1024,7 +1041,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className={`grid gap-3 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold text-stone-700 dark:text-slate-300">
                     Month / Term *
@@ -1073,7 +1090,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className={`grid gap-3 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
                 <label className="sm:col-span-2 block space-y-1">
                   <span className="text-xs font-semibold text-stone-700 dark:text-slate-300">
                     Unit / Chapter Title *
@@ -1182,35 +1199,49 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
       {/* Bulk CSV / Excel Import Modal */}
       {isBulkModalOpen && !readOnly && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className={`no-print fixed inset-0 z-50 flex justify-center bg-slate-950/60 backdrop-blur-xs ${
+            isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+          }`}
           onClick={() => !isImportingBulk && setIsBulkModalOpen(false)}
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[90vh] bg-white dark:bg-[#141a20] rounded-2xl border border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            className={`w-full bg-white dark:bg-[#141a20] border border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden ${
+              isCompactMobile
+                ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+                : 'max-w-3xl max-h-[90vh] rounded-2xl'
+            }`}
           >
-            <div className="px-5 py-4 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-stone-900 dark:text-white">
-                  Bulk CSV / Excel Import (পূর্ণ বছরের লেসন প্ল্যান আপলোড)
+            {isCompactMobile && (
+              <div className="w-10 h-1 rounded-full bg-stone-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+            )}
+
+            <div
+              className={`border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 ${
+                isCompactMobile ? 'px-4 py-3' : 'px-5 py-4'
+              }`}
+            >
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white truncate">
+                  {isCompactMobile ? 'Bulk Excel / CSV Import' : 'Bulk CSV / Excel Import (পূর্ণ বছরের লেসন প্ল্যান আপলোড)'}
                 </h3>
-                <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5">
+                <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 truncate">
                   একসাথে পুরো বছরের অধ্যায় ও টপিক আপলোড করতে .xlsx বা .csv ফাইল নির্বাচন করুন
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => !isImportingBulk && setIsBulkModalOpen(false)}
-                className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-slate-800"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-slate-800 shrink-0"
                 aria-label="Close bulk import"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto">
+            <div className={`${isCompactMobile ? 'p-4' : 'p-5'} space-y-4 overflow-y-auto mobile-scroll-smooth flex-1`}>
               {/* Default fallbacks when CSV omits year/class/subject */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className={`grid gap-3 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
                     Default Academic Year

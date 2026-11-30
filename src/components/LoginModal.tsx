@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { FIREBASE_PROJECT_ID } from '../services/firebase';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ interface LoginModalProps {
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const { signInWithGoogle, signInWithEmail, registerWithEmail, sendPasswordReset } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [email, setEmail] = useState('');
@@ -156,17 +158,35 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-md max-h-[92vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between bg-[#f7f5f0] dark:bg-slate-800/50">
-          <div className="flex items-center gap-3">
+        <div
+          className={`border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-[#f7f5f0] dark:bg-slate-800/50 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-6 py-4'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
             <SchoolCrestLogo className="w-9 h-9 shrink-0" />
-            <div>
-              <h2 className="text-sm font-bold text-stone-900 dark:text-white">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-stone-900 dark:text-white truncate">
                 নিরাপদ অ্যাকাউন্ট লগইন (RBAC)
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 Super Admin ও অনুমোদিত Admin অ্যাক্সেস
               </p>
             </div>
@@ -174,13 +194,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className={`${isCompactMobile ? 'p-4' : 'p-6'} space-y-5 overflow-y-auto mobile-scroll-smooth flex-1`}>
           {/* Primary Google Sign-In */}
           <button
             type="button"

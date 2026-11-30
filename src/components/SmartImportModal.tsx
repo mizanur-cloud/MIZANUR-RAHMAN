@@ -26,6 +26,7 @@ import {
   Eye,
   Layers,
 } from 'lucide-react';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface ExtractedData {
   schoolName?: string;
@@ -70,6 +71,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
   settings,
   onApplyImport,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const [activeTab, setActiveTab] = useState<'upload' | 'preview'>('upload');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -550,37 +552,57 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-3xl max-h-[90vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300">
-              <UploadCloud className="w-5 h-5" />
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-6 py-4'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
+              <UploadCloud className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Multi-Format Routine Importer (ফাইল থেকে রুটিন ইনপুট)
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                {isCompactMobile ? 'Smart File Import' : 'Multi-Format Routine Importer (ফাইল থেকে রুটিন ইনপুট)'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                 Import routines directly from Excel (.xlsx, .csv), PDF, Word (.docx), or Photos/Images (.png, .jpg).
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content Tabs */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        <div className={`${isCompactMobile ? 'p-4' : 'p-6'} overflow-y-auto mobile-scroll-smooth space-y-5 flex-1`}>
           {activeTab === 'upload' ? (
             <div className="space-y-4">
               {/* Formats banner */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className={`grid gap-2 ${isCompactMobile ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
                 <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-center">
                   <FileSpreadsheet className="w-5 h-5 text-emerald-600 mx-auto mb-1" />
                   <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">Excel / CSV</div>
@@ -741,7 +763,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
               </div>
 
               {/* Sample extracted periods preview table */}
-              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-auto max-h-60">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 sticky top-0">
                     <tr>
@@ -773,7 +795,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   Select Import Mode
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className={`grid gap-3 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
                   <button
                     type="button"
                     onClick={() => setImportMode('merge')}

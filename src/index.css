@@ -88,8 +88,10 @@
 
   button,
   a,
-  select {
+  select,
+  input {
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 
   button:focus-visible,
@@ -114,6 +116,13 @@
 .scrollbar-none {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Smooth momentum touch scrolling inside mobile sheets & modals */
+.mobile-scroll-smooth {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
 }
 
 /* Clean print stylesheet for timetables */

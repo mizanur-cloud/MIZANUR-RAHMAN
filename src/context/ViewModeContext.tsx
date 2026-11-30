@@ -6,6 +6,7 @@ interface ViewModeContextValue {
   viewMode: AppViewMode;
   isMobileView: boolean;
   isDesktopView: boolean;
+  isCompactMobile: boolean;
   setViewMode: (mode: AppViewMode) => void;
   toggleViewMode: () => void;
 }
@@ -29,6 +30,18 @@ const ViewModeContext = createContext<ViewModeContextValue | null>(null);
 
 export const ViewModeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [viewMode, setViewModeState] = useState<AppViewMode>(resolveInitialViewMode);
+  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsNarrowViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -55,6 +68,7 @@ export const ViewModeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         viewMode,
         isMobileView: viewMode === 'mobile',
         isDesktopView: viewMode === 'desktop',
+        isCompactMobile: viewMode === 'mobile' || isNarrowViewport,
         setViewMode,
         toggleViewMode,
       }}

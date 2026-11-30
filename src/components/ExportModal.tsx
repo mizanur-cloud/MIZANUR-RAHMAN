@@ -35,6 +35,7 @@ import {
   exportTeacherPdf,
 } from '../services/exportPdf';
 import { exportTimetableExcel } from '../services/exportExcel';
+import { useViewMode } from '../context/ViewModeContext';
 
 type ExportCategory = 'complete_school' | 'class' | 'section' | 'teacher' | 'all_teachers' | 'excel';
 
@@ -59,6 +60,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   initialSectionId,
   initialTeacherId,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const [activeCategory, setActiveCategory] = useState<ExportCategory>('section');
 
   const [selectedClassId, setSelectedClassId] = useState<string>(
@@ -305,32 +307,48 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-2 sm:p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-6xl max-h-[94vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300">
-              <Download className="w-5 h-5" />
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-5 py-3.5'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
+              <Download className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Routine Export & Print Center (গ্রিড ভিউ ডাউনলোড ও প্রিন্ট)
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                  {isCompactMobile ? 'Export & Print Center' : 'Routine Export & Print Center (গ্রিড ভিউ ডাউনলোড ও প্রিন্ট)'}
                 </h2>
-                <span className="text-slate-400">·</span>
-                <span className="text-[11px] text-emerald-800 dark:text-emerald-400 font-semibold">
-                  Landscape Grid View
-                </span>
               </div>
-              <p className="text-xs text-slate-500">
-                Preview exact document layout, period timings, and school letterhead before generating Microsoft Word (.docx), PDF, or Excel.
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                Word (.docx), PDF বা Excel ডাউনলোডের আগে প্রিভিউ দেখুন।
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -338,21 +356,33 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
         {/* Feedback Alert if downloaded */}
         {downloadSuccessMsg && (
-          <div className="px-6 py-2.5 bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-800/80 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 animate-in fade-in slide-in-from-top-1">
+          <div className="px-4 sm:px-6 py-2.5 bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-800/80 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 animate-in fade-in slide-in-from-top-1 shrink-0">
             <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="font-semibold">{downloadSuccessMsg}</span>
           </div>
         )}
 
-        {/* Main 2-Column Body: Left Selector & Options, Right Live Document Preview */}
-        <div className="flex-1 overflow-hidden flex flex-col md:flex-row">
-          {/* Left Column: Scope & Categories Selector (Width ~340px) */}
-          <div className="w-full md:w-84 border-r border-slate-200 dark:border-slate-800 p-4 overflow-y-auto bg-slate-50/70 dark:bg-slate-900/60 shrink-0 space-y-4">
+        {/* Main Body: Unified smooth column on mobile, 2-Column split on desktop */}
+        <div
+          className={`flex-1 min-h-0 flex ${
+            isCompactMobile
+              ? 'flex-col overflow-y-auto mobile-scroll-smooth'
+              : 'overflow-hidden flex-row'
+          }`}
+        >
+          {/* Selector & Options */}
+          <div
+            className={`${
+              isCompactMobile
+                ? 'w-full p-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 space-y-3 shrink-0'
+                : 'w-84 border-r border-slate-200 dark:border-slate-800 p-4 overflow-y-auto bg-slate-50/70 dark:bg-slate-900/60 shrink-0 space-y-4'
+            }`}
+          >
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-1">
                 Select Routine Type (রুটিনের ধরন)
               </div>
-              <div className="space-y-1.5">
+              <div className={isCompactMobile ? 'grid grid-cols-2 gap-1.5' : 'space-y-1.5'}>
                 {/* 1. Section Routine */}
                 <button
                   type="button"
@@ -651,8 +681,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Live Interactive Document Sheet Preview & Actions */}
-          <div className="flex-1 p-4 sm:p-6 overflow-y-auto bg-slate-100/70 dark:bg-slate-950 flex flex-col justify-between space-y-4">
+          {/* Live Interactive Document Sheet Preview & Actions */}
+          <div
+            className={`${
+              isCompactMobile
+                ? 'p-4 bg-slate-100/70 dark:bg-slate-950 flex flex-col space-y-3'
+                : 'flex-1 min-h-0 p-6 overflow-y-auto bg-slate-100/70 dark:bg-slate-950 flex flex-col justify-between space-y-4'
+            }`}
+          >
             {/* Top Toolbar: Format Download Buttons */}
             <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
@@ -886,14 +922,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div className="text-xs text-slate-500">
-            Selected format: <strong className="text-slate-800 dark:text-slate-200 capitalize">{activeCategory.replace('_', ' ')}</strong>
+        <div className="px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+          <div className="text-xs text-slate-500 truncate">
+            Format: <strong className="text-slate-800 dark:text-slate-200 capitalize">{activeCategory.replace('_', ' ')}</strong>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="px-5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
+            className="min-h-[40px] px-5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
           >
             Close
           </button>

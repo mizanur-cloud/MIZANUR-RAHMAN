@@ -24,6 +24,7 @@ import {
   isPlayOrNursery,
   isTeacherBlockTeacher,
 } from '../services/parallelSubjects';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface SubjectManagementModalProps {
   isOpen: boolean;
@@ -83,6 +84,7 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   onDeleteGlobalSubject,
   onRemoveSubjectFromClass,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const [activeTab, setActiveTab] = useState<'class_subjects' | 'all_subjects'>('class_subjects');
   const [selectedClassId, setSelectedClassId] = useState<string>(
     initialClassId || classes[0]?.id || ''
@@ -338,30 +340,66 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 relative">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 relative ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-4xl max-h-[90vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300">
-              <BookOpen className="w-5 h-5" />
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3 space-y-2.5' : 'px-6 py-4 flex items-center justify-between gap-3'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                  {isCompactMobile ? 'বিষয় ব্যবস্থাপনা (Subjects)' : 'Subject Management & Class Allocation (বিষয় ব্যবস্থাপনা)'}
+                </h2>
+                <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                  নতুন বিষয় তৈরি করুন, ক্লাসভিত্তিক বিষয় ও শিক্ষক নির্ধারণ করুন।
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Subject Management & Class Allocation (বিষয় ব্যবস্থাপনা)
-              </h2>
-              <p className="text-xs text-slate-500">
-                নতুন বিষয় তৈরি করুন, ক্লাসভিত্তিক বিষয় ও শিক্ষক নির্ধারণ করুন অথবা বিষয় ডিলিট করুন।
-              </p>
-            </div>
+
+            {isCompactMobile && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close modal"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
             {/* Tab switch */}
-            <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs">
+            <div
+              className={`p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs ${
+                isCompactMobile ? 'grid grid-cols-2 w-full' : 'flex items-center'
+              }`}
+            >
               <button
+                type="button"
                 onClick={() => setActiveTab('class_subjects')}
-                className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
+                className={`px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
                   activeTab === 'class_subjects'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -370,8 +408,9 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                 Class-wise Subjects
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab('all_subjects')}
-                className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
+                className={`px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
                   activeTab === 'all_subjects'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -381,25 +420,30 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
               </button>
             </div>
 
-            <button
-              onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {!isCompactMobile && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close modal"
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Global Action / Delete Feedback Banner */}
         {deleteNotice && (
-          <div className="mx-6 mt-3 p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 font-semibold flex items-center justify-between animate-in fade-in">
-            <div className="flex items-center gap-2">
+          <div className="mx-4 sm:mx-6 mt-3 p-3 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 font-semibold flex items-center justify-between animate-in fade-in shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{deleteNotice}</span>
+              <span className="truncate">{deleteNotice}</span>
             </div>
             <button
+              type="button"
               onClick={() => setDeleteNotice('')}
-              className="p-0.5 text-emerald-600 hover:text-emerald-900 rounded"
+              className="p-1 text-emerald-600 hover:text-emerald-900 rounded shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -408,50 +452,89 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
         {/* Tab 1: Class-Wise Subjects */}
         {activeTab === 'class_subjects' && (
-          <div className="flex-1 overflow-hidden flex flex-col md:flex-row">
-            {/* Left: Class Selector (Play, Nursery, KG, Class 1-10) */}
-            <div className="w-full md:w-56 border-r border-slate-200 dark:border-slate-800 p-3 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/40 shrink-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-2">
-                শ্রেণি নির্বাচন করুন
-              </div>
-              <div className="space-y-1">
-                {classes.map(c => {
-                  const isSelected = c.id === activeClass.id;
-                  const totalPeriods = c.subjectRequirements.reduce(
-                    (acc, r) => acc + r.periodsPerWeek,
-                    0
-                  );
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        setSelectedClassId(c.id);
-                        setSelectedSectionScopeId('__class__');
-                      }}
-                      className={`w-full px-3 py-2 text-xs font-semibold rounded-lg text-left transition-colors flex items-center justify-between ${
-                        isSelected
-                          ? 'bg-[#145343] text-white shadow-xs'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>{c.name}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+          <div
+            className={`flex-1 min-h-0 overflow-hidden flex ${
+              isCompactMobile ? 'flex-col' : 'flex-row'
+            }`}
+          >
+            {/* Class Selector: Horizontal Chip Bar on Mobile, Sidebar on Desktop */}
+            {isCompactMobile ? (
+              <div className="w-full border-b border-slate-200 dark:border-slate-800 px-3 py-2.5 bg-slate-50/80 dark:bg-slate-900/50 shrink-0">
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                  {classes.map(c => {
+                    const isSelected = c.id === activeClass.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedClassId(c.id);
+                          setSelectedSectionScopeId('__class__');
+                        }}
+                        className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 border ${
                           isSelected
-                            ? 'bg-[#0f3f33] text-emerald-100'
-                            : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            ? 'bg-[#145343] text-white border-[#145343] dark:bg-emerald-700 dark:border-emerald-700'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                         }`}
                       >
-                        {c.subjectRequirements.length} subs
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span>{c.name}</span>
+                        <span
+                          className={`text-[10px] font-mono tabular-nums ${
+                            isSelected ? 'text-emerald-100' : 'text-slate-400'
+                          }`}
+                        >
+                          ({c.subjectRequirements.length})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="w-56 border-r border-slate-200 dark:border-slate-800 p-3 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/40 shrink-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-2">
+                  শ্রেণি নির্বাচন করুন
+                </div>
+                <div className="space-y-1">
+                  {classes.map(c => {
+                    const isSelected = c.id === activeClass.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedClassId(c.id);
+                          setSelectedSectionScopeId('__class__');
+                        }}
+                        className={`w-full px-3 py-2 text-xs font-semibold rounded-lg text-left transition-colors flex items-center justify-between ${
+                          isSelected
+                            ? 'bg-[#145343] text-white shadow-xs'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span>{c.name}</span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                            isSelected
+                              ? 'bg-[#0f3f33] text-emerald-100'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {c.subjectRequirements.length} subs
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Right: Subjects configured for this active class */}
-            <div className="flex-1 p-6 overflow-y-auto space-y-6">
+            <div
+              className={`flex-1 min-h-0 overflow-y-auto mobile-scroll-smooth ${
+                isCompactMobile ? 'p-4 space-y-4' : 'p-6 space-y-6'
+              }`}
+            >
               {/* Header Info */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                 <div>
@@ -622,9 +705,290 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                     </div>
                   )}
 
-                  {/* Table of active subjects in this class / selected section */}
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto shadow-2xs">
-                    <table className="w-full text-left text-xs border-collapse">
+                  {/* Table or Mobile Cards of active subjects in this class / selected section */}
+                  <div className={isCompactMobile ? 'space-y-2.5' : 'border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto shadow-2xs'}>
+                    {isCompactMobile ? (
+                      activeClass.subjectRequirements.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-400 border border-slate-200 dark:border-slate-800 rounded-xl">
+                          এই শ্রেণিতে এখনো কোনো বিষয় অন্তর্ভুক্ত করা হয়নি। উপরের ফরম থেকে বিষয় যোগ করুন।
+                        </div>
+                      ) : (
+                        (() => {
+                          const scopedSection =
+                            selectedSectionScopeId !== '__class__'
+                              ? activeClass.sections.find(s => s.id === selectedSectionScopeId)
+                              : undefined;
+                          const secEffReqs = scopedSection
+                            ? getEffectiveSectionRequirements(activeClass, scopedSection.id, teachers)
+                            : [];
+                          const secSelectedSet = new Set(secEffReqs.map(r => r.subjectId));
+
+                          return activeClass.subjectRequirements.map(req => {
+                            const subject = subjectMap.get(req.subjectId);
+                            const nonBlockTeachers = teachers.filter(t => !isTeacherBlockTeacher(t, classes));
+                            const qualifiedTeachers = nonBlockTeachers.filter(t =>
+                              t.subjectIds.includes(req.subjectId)
+                            );
+                            const effForRow = scopedSection
+                              ? secEffReqs.find(r => r.subjectId === req.subjectId)
+                              : undefined;
+                            const isSecSelected = scopedSection ? secSelectedSet.has(req.subjectId) : true;
+                            const displayPeriods = scopedSection
+                              ? effForRow?.periodsPerWeek ?? req.periodsPerWeek
+                              : req.periodsPerWeek;
+                            const displayTeacherId = scopedSection
+                              ? effForRow?.assignedTeacherId ?? ''
+                              : req.assignedTeacherId || '';
+
+                            const parentGlobalFixed =
+                              subject?.fixedPeriodIndices && subject.fixedPeriodIndices.length > 0
+                                ? subject.fixedPeriodIndices
+                                : undefined;
+                            const parentClassOrGlobalFixed =
+                              req.fixedPeriodIndices !== undefined
+                                ? req.fixedPeriodIndices.length > 0
+                                  ? req.fixedPeriodIndices
+                                  : undefined
+                                : parentGlobalFixed;
+                            const effectiveFixedPeriods = scopedSection
+                              ? getEffectiveSubjectFixedPeriods(
+                                  activeClass,
+                                  scopedSection.id,
+                                  req.subjectId,
+                                  subjects
+                                )
+                              : parentClassOrGlobalFixed;
+
+                            const updateRow = (nextPeriods: number, nextTeacherId?: string) => {
+                              if (scopedSection && onUpdateSectionSubjectConfig) {
+                                onUpdateSectionSubjectConfig(
+                                  activeClass.id,
+                                  scopedSection.id,
+                                  req.subjectId,
+                                  {
+                                    periodsPerWeek: nextPeriods,
+                                    assignedTeacherId: nextTeacherId ?? '',
+                                  }
+                                );
+                              } else {
+                                handleUpdateClassRequirement(
+                                  req.subjectId,
+                                  nextPeriods,
+                                  nextTeacherId || undefined
+                                );
+                              }
+                            };
+
+                            const setRowFixedPeriods = (nextList: number[] | undefined) => {
+                              const cleaned =
+                                nextList && nextList.length > 0
+                                  ? Array.from(new Set(nextList)).sort((a, b) => a - b)
+                                  : undefined;
+
+                              if (scopedSection && onUpdateSectionSubjectConfig) {
+                                const val =
+                                  cleaned !== undefined
+                                    ? cleaned
+                                    : parentClassOrGlobalFixed
+                                    ? []
+                                    : undefined;
+                                onUpdateSectionSubjectConfig(
+                                  activeClass.id,
+                                  scopedSection.id,
+                                  req.subjectId,
+                                  { fixedPeriodIndices: val }
+                                );
+                              } else {
+                                const val =
+                                  cleaned !== undefined
+                                    ? cleaned
+                                    : parentGlobalFixed
+                                    ? []
+                                    : undefined;
+                                handleUpdateClassRequirement(
+                                  req.subjectId,
+                                  displayPeriods,
+                                  displayTeacherId || undefined,
+                                  { value: val }
+                                );
+                              }
+                            };
+
+                            const toggleRowFixedPeriod = (pIdx: number) => {
+                              const cur = effectiveFixedPeriods || [];
+                              const next = cur.includes(pIdx)
+                                ? cur.filter(p => p !== pIdx)
+                                : [...cur, pIdx];
+                              setRowFixedPeriods(next);
+                            };
+
+                            const maxPossibleInFixed =
+                              effectiveFixedPeriods && effectiveFixedPeriods.length > 0
+                                ? effectiveFixedPeriods.length * workingDays.length
+                                : null;
+                            const isFixedCapacityTight =
+                              maxPossibleInFixed !== null && maxPossibleInFixed < displayPeriods;
+
+                            const toggleSecSubject = () => {
+                              if (!scopedSection) return;
+                              const allIds = activeClass.subjectRequirements.map(r => r.subjectId);
+                              const nextSet = new Set(
+                                scopedSection.selectedSubjectIds !== undefined
+                                  ? scopedSection.selectedSubjectIds
+                                  : allIds
+                              );
+                              if (nextSet.has(req.subjectId)) nextSet.delete(req.subjectId);
+                              else nextSet.add(req.subjectId);
+                              const updatedClasses = classes.map(c =>
+                                c.id === activeClass.id
+                                  ? {
+                                      ...c,
+                                      sections: c.sections.map(s =>
+                                        s.id === scopedSection.id
+                                          ? { ...s, selectedSubjectIds: Array.from(nextSet) }
+                                          : s
+                                      ),
+                                    }
+                                  : c
+                              );
+                              onUpdateClasses(updatedClasses);
+                            };
+
+                            return (
+                              <div
+                                key={req.subjectId}
+                                className={`p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40 space-y-2.5 ${
+                                  scopedSection && !isSecSelected ? 'opacity-55' : ''
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {scopedSection && (
+                                      <input
+                                        type="checkbox"
+                                        checked={isSecSelected}
+                                        onChange={toggleSecSubject}
+                                        className="w-4 h-4 rounded text-[#145343] border-slate-300 shrink-0"
+                                      />
+                                    )}
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: subject?.color || '#145343' }}
+                                    />
+                                    <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                      {subject?.name || 'Unknown Subject'}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                      [{subject?.code}]
+                                    </span>
+                                  </div>
+
+                                  {!scopedSection && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveSubjectFromClass(req.subjectId)}
+                                      className="px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg flex items-center gap-1 shrink-0 font-semibold"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>মুছুন</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={scopedSection ? !isSecSelected : false}
+                                      onClick={() =>
+                                        updateRow(Math.max(1, displayPeriods - 1), displayTeacherId)
+                                      }
+                                      className="w-8 h-8 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-sm flex items-center justify-center disabled:opacity-40"
+                                    >
+                                      -
+                                    </button>
+                                    <span className="w-8 text-center text-xs font-bold font-mono tabular-nums">
+                                      {displayPeriods}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={scopedSection ? !isSecSelected : false}
+                                      onClick={() => updateRow(displayPeriods + 1, displayTeacherId)}
+                                      className="w-8 h-8 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-sm flex items-center justify-center disabled:opacity-40"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+
+                                  <select
+                                    disabled={scopedSection ? !isSecSelected : false}
+                                    value={displayTeacherId}
+                                    onChange={e => updateRow(displayPeriods, e.target.value)}
+                                    className="flex-1 min-w-0 py-2 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 font-medium disabled:opacity-50"
+                                  >
+                                    <option value="">Any Qualified Teacher</option>
+                                    {qualifiedTeachers.map(t => (
+                                      <option key={t.id} value={t.id}>
+                                        {t.name} ({t.initials})
+                                      </option>
+                                    ))}
+                                    {nonBlockTeachers
+                                      .filter(t => !qualifiedTeachers.some(q => q.id === t.id))
+                                      .map(t => (
+                                        <option key={t.id} value={t.id}>
+                                          {t.name} ({t.initials}) [Other]
+                                        </option>
+                                      ))}
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                  <span className="text-[10px] font-semibold text-slate-500 mr-1">
+                                    নির্দিষ্ট:
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={scopedSection ? !isSecSelected : false}
+                                    onClick={() => setRowFixedPeriods(undefined)}
+                                    className={`px-2 py-1 text-[10px] font-semibold rounded border transition-colors disabled:opacity-40 ${
+                                      !effectiveFixedPeriods || effectiveFixedPeriods.length === 0
+                                        ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900'
+                                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    যেকোনো
+                                  </button>
+                                  {teachingPeriods.map(tp => {
+                                    const isPinned = effectiveFixedPeriods?.includes(tp.periodIndex);
+                                    return (
+                                      <button
+                                        key={tp.periodIndex}
+                                        type="button"
+                                        disabled={scopedSection ? !isSecSelected : false}
+                                        onClick={() => toggleRowFixedPeriod(tp.periodIndex)}
+                                        className={`px-2 py-1 text-[10px] font-mono font-bold rounded border transition-colors disabled:opacity-40 ${
+                                          isPinned
+                                            ? 'bg-[#145343] text-white border-[#145343] dark:bg-emerald-700 dark:border-emerald-700'
+                                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                        }`}
+                                      >
+                                        P{tp.periodIndex}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {isFixedCapacityTight && (
+                                  <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                    সর্বোচ্চ {maxPossibleInFixed} ক্লাস সম্ভব ({displayPeriods}টি চাই)
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          });
+                        })()
+                      )
+                    ) : (
+                      <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                           <th className="py-2.5 px-3 font-semibold">Subject Name</th>
@@ -945,7 +1309,8 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                           })()
                         )}
                       </tbody>
-                    </table>
+                      </table>
+                    )}
                   </div>
                 </>
               )}
@@ -955,7 +1320,11 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
         {/* Tab 2: All Global Subjects Management */}
         {activeTab === 'all_subjects' && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto mobile-scroll-smooth ${
+              isCompactMobile ? 'p-4 space-y-4' : 'p-6 space-y-6'
+            }`}
+          >
             {/* Top Toolbar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-sm">
@@ -1122,7 +1491,11 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
             )}
 
             {/* List of all global subjects */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+            <div
+              className={`grid gap-2.5 ${
+                isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
+              }`}
+            >
               {filteredSubjects.map(sub => {
                 // Find which classes are using this subject
                 const classesUsingThis = classes.filter(c =>
@@ -1200,11 +1573,11 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
         )}
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+        <div className="px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg shadow-xs"
+            className="min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg shadow-xs"
           >
             Done (সম্পন্ন)
           </button>

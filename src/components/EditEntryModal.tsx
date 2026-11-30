@@ -31,6 +31,7 @@ import {
   isTeacherBlockedAtSlot,
   isTeacherBlockTeacher,
 } from '../services/parallelSubjects';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface EditEntryModalProps {
   isOpen: boolean;
@@ -67,6 +68,7 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
   onSaveEntry,
   onDeleteEntry,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const currentClass = classes.find(c => c.id === classId);
   const currentSection = currentClass?.sections.find(s => s.id === sectionId);
   const period = periodTimings.find(p => p.periodIndex === periodIndex);
@@ -215,8 +217,18 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
   // If this period is locked as Tiffin Break, prevent scheduling
   if (period?.isBreak || period?.isLocked) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-900/80 shadow-xl w-full max-w-md p-6 text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+      <div
+        className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+          isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+        }`}
+      >
+        <div
+          className={`bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/80 shadow-xl w-full p-6 text-center space-y-4 animate-in fade-in zoom-in-95 duration-150 ${
+            isCompactMobile
+              ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} rounded-t-3xl sm:rounded-2xl`
+              : 'max-w-md rounded-2xl'
+          }`}
+        >
           <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 mx-auto flex items-center justify-center text-xl shadow-xs">
             ☕
           </div>
@@ -229,8 +241,9 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-full py-2.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 hover:bg-slate-800 rounded-xl"
+            className="w-full min-h-[44px] py-2.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 hover:bg-slate-800 rounded-xl"
           >
             ঠিক আছে, বন্ধ করুন
           </button>
@@ -243,8 +256,18 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
   if (currentClass && isSlotDismissed(currentClass, day, periodIndex, sectionId, settings?.workingDays)) {
     const tier = getTierBadgeInfo(currentClass, sectionId, settings?.workingDays);
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-900/80 shadow-xl w-full max-w-md p-6 text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+      <div
+        className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+          isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+        }`}
+      >
+        <div
+          className={`bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/80 shadow-xl w-full p-6 text-center space-y-4 animate-in fade-in zoom-in-95 duration-150 ${
+            isCompactMobile
+              ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} rounded-t-3xl sm:rounded-2xl`
+              : 'max-w-md rounded-2xl'
+          }`}
+        >
           <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 mx-auto flex items-center justify-center text-xl shadow-xs">
             🏠
           </div>
@@ -257,8 +280,9 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-full py-2.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl"
+            className="w-full min-h-[44px] py-2.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl"
           >
             ঠিক আছে, বন্ধ করুন
           </button>
@@ -491,15 +515,33 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-lg max-h-[92vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-6 py-4'
+          }`}
+        >
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
               {existingEntry ? 'Edit Class Schedule' : 'Assign Class Period'}
             </h2>
-            <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 mt-0.5">
               <span className="font-semibold text-[#145343] dark:text-emerald-400">
                 {currentClass?.name} ({currentSection?.name})
               </span>
@@ -510,15 +552,20 @@ export const EditEntryModal: React.FC<EditEntryModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSave} className="p-6 space-y-4">
+        <form
+          onSubmit={handleSave}
+          className={`${isCompactMobile ? 'p-4' : 'p-6'} space-y-4 overflow-y-auto mobile-scroll-smooth flex-1`}
+        >
           {/* Parallel Entry Switcher (for HMT+AGR or Islam+Hindu Religion in same slot) */}
           {(slotEntries.length > 1 || canAddParallelPartner) && (
             <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 space-y-2">

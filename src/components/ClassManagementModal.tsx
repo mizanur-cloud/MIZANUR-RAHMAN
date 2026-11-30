@@ -18,6 +18,7 @@ import {
   isPlayOrNursery,
   isTeacherBlockTeacher,
 } from '../services/parallelSubjects';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface ClassManagementModalProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
   onUpdateSectionSubjectConfig,
   onOpenSubjectMgmt,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || '');
   const activeClass = classes.find(c => c.id === selectedClassId) || classes[0];
   const [selectedSectionId, setSelectedSectionId] = useState<string>(
@@ -304,66 +306,126 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
   const subjectMap = new Map(subjects.map(s => [s.id, s]));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} h-[92dvh] max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : 'max-w-4xl max-h-[90vh] rounded-2xl'
+        }`}
+      >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800">
-              <BookOpen className="w-5 h-5" />
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-6 py-4'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800 shrink-0">
+              <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Class & Section Management (Play, Nursery, KG, Classes 1 — 10)
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                {isCompactMobile ? 'Class & Section Setup' : 'Class & Section Management (Play, Nursery, KG, Classes 1 — 10)'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                 সকল শ্রেণি ও শিফটের সেকশন, রুম নম্বর, বিষয় ও সাপ্তাহিক পিরিয়ড নির্ধারণ করুন।
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-hidden flex flex-col md:flex-row">
-          {/* Left: Class List */}
-          <div className="w-full md:w-56 border-r border-slate-200 dark:border-slate-800 p-3 overflow-y-auto bg-[#f7f5f0]/60 dark:bg-slate-900/40 shrink-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-2">
-              Select Class
+        <div
+          className={`flex-1 min-h-0 overflow-hidden flex ${
+            isCompactMobile ? 'flex-col' : 'flex-row'
+          }`}
+        >
+          {/* Class Selector: Horizontal Chip Strip on Mobile, Sidebar on Desktop */}
+          {isCompactMobile ? (
+            <div className="w-full border-b border-slate-200 dark:border-slate-800 px-3 py-2.5 bg-[#f7f5f0]/80 dark:bg-slate-900/50 shrink-0">
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                {classes.map(c => {
+                  const isActive = c.id === activeClass.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedClassId(c.id)}
+                      className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 border ${
+                        isActive
+                          ? 'bg-[#145343] text-white border-[#145343] dark:bg-emerald-700 dark:border-emerald-700'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-stone-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <span>{c.name}</span>
+                      <span
+                        className={`text-[10px] font-mono tabular-nums ${
+                          isActive ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-400'
+                        }`}
+                      >
+                        ({c.sections.length})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="space-y-1">
-              {classes.map(c => (
-                <button
-                  key={c.id}
-                  onClick={() => setSelectedClassId(c.id)}
-                  className={`w-full px-3 py-2 text-xs font-semibold rounded-lg text-left transition-colors flex items-center justify-between ${
-                    c.id === activeClass.id
-                      ? 'bg-[#145343] text-white shadow-xs dark:bg-emerald-700'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-stone-200/70 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span>{c.name}</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+          ) : (
+            <div className="w-56 border-r border-slate-200 dark:border-slate-800 p-3 overflow-y-auto bg-[#f7f5f0]/60 dark:bg-slate-900/40 shrink-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-2">
+                Select Class
+              </div>
+              <div className="space-y-1">
+                {classes.map(c => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedClassId(c.id)}
+                    className={`w-full px-3 py-2 text-xs font-semibold rounded-lg text-left transition-colors flex items-center justify-between ${
                       c.id === activeClass.id
-                        ? 'bg-[#0f3f33] text-emerald-100 dark:bg-emerald-800'
-                        : 'bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-slate-300'
+                        ? 'bg-[#145343] text-white shadow-xs dark:bg-emerald-700'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-stone-200/70 dark:hover:bg-slate-800'
                     }`}
                   >
-                    {c.sections.length} sec
-                  </span>
-                </button>
-              ))}
+                    <span>{c.name}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                        c.id === activeClass.id
+                          ? 'bg-[#0f3f33] text-emerald-100 dark:bg-emerald-800'
+                          : 'bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {c.sections.length} sec
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Right: Active Class Details */}
-          <div className="flex-1 p-6 overflow-y-auto space-y-6">
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto mobile-scroll-smooth ${
+              isCompactMobile ? 'p-4 space-y-5' : 'p-6 space-y-6'
+            }`}
+          >
             {/* Block Teacher Setup (Specifically Play & Nursery with 2 Block Teachers & 2 Shifts) */}
             {(isPlayNur || activeClass.isJuniorClass) && (
               <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 space-y-3">
@@ -1226,6 +1288,71 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                 <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200">
                   <strong>নোট:</strong> {activeClass.name} শ্রেণিতে <strong>"সকল বিষয় (ব্লক টিচার)"</strong> পদ্ধতিতে রুটিন পরিচালিত হয়। কোনো আলাদা সাবজেক্ট বরাদ্দের প্রয়োজন নেই।
                 </div>
+              ) : isCompactMobile ? (
+                <div className="space-y-2">
+                  {subjects.filter(s => s.id !== 'sub-block-play-nur').map(subject => {
+                    const req = activeClass.subjectRequirements.find(r => r.subjectId === subject.id);
+                    const currentPeriods = req?.periodsPerWeek || 0;
+                    const qualifiedTeachers = teachers.filter(
+                      t => !isTeacherBlockTeacher(t, classes) && t.subjectIds.includes(subject.id)
+                    );
+
+                    return (
+                      <div
+                        key={subject.id}
+                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#f7f5f0]/60 dark:bg-slate-800/40 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: subject.color }}
+                            />
+                            <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">
+                              {subject.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              value={currentPeriods}
+                              onChange={e =>
+                                handleUpdateRequirement(
+                                  subject.id,
+                                  Number(e.target.value),
+                                  req?.assignedTeacherId
+                                )
+                              }
+                              className="w-14 px-2 py-1 text-center text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md font-bold tabular-nums"
+                            />
+                            <span className="text-[10px] text-slate-500">/wk</span>
+                          </div>
+                        </div>
+
+                        <select
+                          value={req?.assignedTeacherId || ''}
+                          onChange={e =>
+                            handleUpdateRequirement(
+                              subject.id,
+                              currentPeriods,
+                              e.target.value || undefined
+                            )
+                          }
+                          className="w-full py-1.5 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-800 dark:text-slate-200"
+                        >
+                          <option value="">Any Qualified Teacher</option>
+                          {qualifiedTeachers.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} ({t.initials})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   <table className="w-full text-left border-collapse text-xs">
@@ -1305,12 +1432,13 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+        <div className="px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg shadow-xs"
+            className="min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg shadow-xs"
           >
-            Done
+            Done (সম্পন্ন)
           </button>
         </div>
       </div>

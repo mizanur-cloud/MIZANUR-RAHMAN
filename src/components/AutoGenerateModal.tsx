@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { GenerationOptions, GenerationResult } from '../services/routineGenerator';
+import { useViewMode } from '../context/ViewModeContext';
 
 interface AutoGenerateModalProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   onExecuteGenerate,
   onOpenAudit,
 }) => {
+  const { isMobileView, isCompactMobile } = useViewMode();
   const currentClass = classes.find(c => c.id === selectedClassId) || classes[0];
   const currentSection =
     currentClass?.sections.find(s => s.id === selectedSectionId) || currentClass?.sections[0];
@@ -69,23 +71,37 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   const status = verification?.finalCompletionStatus || (generationResult?.success ? 'complete' : 'incomplete');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center bg-slate-900/60 backdrop-blur-xs ${
+        isCompactMobile ? 'items-end sm:items-center p-0 sm:p-3' : 'items-center p-4'
+      }`}
+    >
       <div
-        className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl w-full ${
-          generationResult ? 'max-w-3xl' : 'max-w-lg'
-        } max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          isCompactMobile
+            ? `${isMobileView ? 'max-w-[430px] mx-auto' : ''} max-h-[92dvh] rounded-t-3xl sm:rounded-2xl`
+            : `${generationResult ? 'max-w-3xl' : 'max-w-lg'} max-h-[90vh] rounded-2xl`
+        }`}
       >
+        {isCompactMobile && (
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-0.5 shrink-0" />
+        )}
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300">
-              <Wand2 className="w-5 h-5" />
+        <div
+          className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isCompactMobile ? 'px-4 py-3' : 'px-6 py-4'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-[#eef5f2] text-[#145343] dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
+              <Wand2 className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                 {generationResult ? 'Final Routine Verification Dashboard' : 'Automated Routine Generator'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                 {generationResult
                   ? `${verification?.scopeLabel || 'School Routine'} · Post-generation integrity & conflict verification`
                   : 'Constraint-satisfaction engine with zero-unassigned & smart religion scheduling.'}
@@ -93,18 +109,20 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={() => {
               setGenerationResult(null);
               onClose();
             }}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className={`${isCompactMobile ? 'p-4' : 'p-6'} overflow-y-auto mobile-scroll-smooth space-y-5`}>
           {errorMessage && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
               <span>{errorMessage}</span>
@@ -171,7 +189,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
               </div>
 
               {/* 10 Verification Dashboard Metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className={`grid gap-2.5 ${isCompactMobile ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
                 <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Total Classes Required
@@ -313,7 +331,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                     {verification.finalValidation.allPassed ? 'ALL PASS' : 'HAS FAIL'}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-white dark:bg-slate-900">
+                <div className={`grid gap-2 p-3 bg-white dark:bg-slate-900 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
                   {verification.finalValidation.items.map(item => (
                     <div
                       key={item.id}
@@ -477,7 +495,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-2">
                   Select Scope
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className={`grid gap-2 ${isCompactMobile ? 'grid-cols-1' : 'grid-cols-3'}`}>
                   <button
                     type="button"
                     onClick={() => setScope('all')}
