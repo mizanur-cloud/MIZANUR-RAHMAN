@@ -2157,6 +2157,7 @@ export default function App() {
                   workingDays={data.settings.workingDays}
                   periodTimings={data.settings.periodTimings}
                   entries={data.entries}
+                  proxyLogs={proxyLogs}
                   settings={data.settings}
                   onSelectClassSection={(cId, sId) => {
                     setSelectedClassId(cId);

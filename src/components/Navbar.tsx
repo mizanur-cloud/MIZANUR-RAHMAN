@@ -170,8 +170,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   : 'border-transparent text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
               }`}
             >
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
               <Radio className="w-3.5 h-3.5 shrink-0" />
-              <span>Live Classes</span>
+              <span>Live Dashboard</span>
             </button>
 
             <button
@@ -436,14 +440,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('live')}
-            className={`px-3 py-1.5 text-xs rounded-lg whitespace-nowrap flex items-center gap-1 ${
+            className={`px-3 py-1.5 text-xs rounded-lg whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'live'
                 ? 'bg-[#145343] text-white font-semibold'
                 : 'text-stone-600 dark:text-slate-300'
             }`}
           >
-            <Radio className="w-3 h-3" />
-            <span>Live Classes</span>
+            <Radio className="w-3 h-3 shrink-0" />
+            <span>Live Dashboard</span>
           </button>
           <button
             type="button"

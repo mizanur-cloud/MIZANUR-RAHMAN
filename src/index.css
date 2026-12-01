@@ -125,6 +125,59 @@
   scroll-behavior: smooth;
 }
 
+@keyframes spotlightSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes spotlightSlideOut {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes spotlightProgressSweep {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-spotlight-enter {
+  animation: spotlightSlideIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-spotlight-exit {
+  animation: spotlightSlideOut 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-spotlight-progress {
+  animation: spotlightProgressSweep 5000ms linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ping,
+  .animate-pulse,
+  .animate-spotlight-enter,
+  .animate-spotlight-exit,
+  .animate-spotlight-progress {
+    animation: none !important;
+  }
+}
+
 /* Clean print stylesheet for timetables */
 @media print {
   .no-print {

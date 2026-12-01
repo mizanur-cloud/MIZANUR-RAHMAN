@@ -79,10 +79,16 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           <button
             type="button"
             onClick={onOpenLiveDashboard}
-            className="w-full px-2.5 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/50 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+            className="w-full px-2.5 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/50 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-800/80 rounded-lg transition-colors flex items-center justify-between gap-2 text-left whitespace-nowrap"
           >
-            <Radio className="w-4 h-4 shrink-0" />
-            <span className="truncate">লাইভ ক্লাস ড্যাশবোর্ড</span>
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Radio className="w-4 h-4 shrink-0" />
+              <span className="truncate">স্মার্ট লাইভ ড্যাশবোর্ড</span>
+            </span>
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            </span>
           </button>
 
           <button
