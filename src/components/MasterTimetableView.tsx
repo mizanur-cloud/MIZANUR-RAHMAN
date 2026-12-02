@@ -137,7 +137,7 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
     <div className={isMobileView ? 'space-y-3.5' : 'space-y-6'}>
       {isMobileView ? (
         /* Compact Mobile 2-Col KPI Strip */
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-3.5 space-y-3">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-1.5">
               <CalendarCheck className="w-4 h-4 text-[#145343] dark:text-emerald-400" />
@@ -189,7 +189,7 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
         </div>
       ) : (
         /* Desktop Summary Card: Total Weekly Periods, Teacher Utilization %, and Remaining Unassigned Slots */
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -322,7 +322,7 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
       )}
 
       {/* Controls: Day Selector & Pivot Mode */}
-      <div className={`bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 ${isMobileView ? 'rounded-2xl p-3 space-y-2.5' : 'rounded-xl p-4 shadow-xs'}`}>
+      <div className={`bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md border border-stone-200/85 dark:border-emerald-500/15 ${isMobileView ? 'rounded-2xl p-3 space-y-2.5' : 'rounded-2xl p-4 shadow-xs'}`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Day Selector */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
@@ -419,7 +419,7 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
       {isMobileView && mobileMasterFormat === 'agenda' ? (
         <div className="space-y-3">
           {/* Period Chips */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-3 space-y-2">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3 space-y-2">
             <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
               {activePeriods.map(p => {
                 const active = activeMobilePeriod?.periodIndex === p.periodIndex;
@@ -454,7 +454,7 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
 
           {/* Selected Period Cards */}
           {activeMobilePeriod && (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
               {pivotMode === 'byClass'
                 ? allSections.map(({ classObj, sectionId, sectionName }) => {
                     const isDismissed = isSlotDismissed(
@@ -566,8 +566,8 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
         </div>
       ) : (
       /* Grid Display */
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-xs">
+        <div className="p-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               {pivotMode === 'byClass' ? 'School-Wide Class Matrix' : 'School-Wide Teacher Matrix'} · {selectedDay}

@@ -392,6 +392,143 @@ Identify the class name, section, day of week, period number, subject, and teach
   }
 });
 
+// Protected API route to parse class/lesson-numbered annual plan files (Word / PDF / Text / Image)
+app.post('/api/parse-annual-plan-file', requireActiveAdmin, async (req: AuthenticatedReq, res: Response) => {
+  try {
+    const { base64Data, rawText, mimeType, fileName, className, subjectName } = req.body ?? {};
+
+    const hasBase64 = typeof base64Data === 'string' && base64Data.trim().length > 0;
+    const hasRawText = typeof rawText === 'string' && rawText.trim().length > 0;
+
+    if (!hasBase64 && !hasRawText) {
+      return res.status(400).json({ error: 'ফাইলের কোনো ডেটা বা টেক্সট পাওয়া যায়নি।' });
+    }
+
+    const safeFileName =
+      typeof fileName === 'string'
+        ? fileName.replace(/[\r\n\t"'`\\<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'annual_plan'
+        : 'annual_plan';
+    const safeClassName =
+      typeof className === 'string' ? className.trim().slice(0, 80) : '';
+    const safeSubjectName =
+      typeof subjectName === 'string' ? subjectName.trim().slice(0, 100) : '';
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({ error: 'সার্ভারে AI পার্সিং সার্ভিস কনফিগার করা নেই।' });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const systemInstruction = `You are an academic curriculum and lesson plan extraction assistant for a school (supports English and Bengali).
+Extract every numbered class / lesson / day entry from the provided syllabus or lesson plan document.
+Each entry MUST have:
+- "classNumber": positive integer (1..500). Convert Bengali digits (০-৯) to Western integers. Look for Class No, Lesson No, SL, Period, Day, পাঠ নং, ক্লাস নং, লেসন নং, ক্রমিক, etc. If entries are clearly ordered sequentially without explicit numbers, assign 1, 2, 3...
+- "topic": concise topic/chapter/content to teach in that class (max 280 chars, preserve original language Bengali or English).
+- "date": optional string in YYYY-MM-DD format ONLY if a specific date is given for that row; otherwise omit or "".
+- "notes": optional short remarks, homework, or textbook page reference (max 350 chars); otherwise omit or "".
+
+Return STRICT JSON matching this exact shape with no markdown fences:
+{
+  "items": [
+    { "classNumber": 1, "topic": "string", "date": "", "notes": "" }
+  ]
+}`;
+
+    const userPrompt = `Extract the class-by-class / lesson-by-lesson teaching plan from file "${safeFileName}"${
+      safeClassName ? ` for class "${safeClassName}"` : ''
+    }${safeSubjectName ? ` and subject "${safeSubjectName}"` : ''}. Map each row to its exact classNumber and topic.`;
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+      { text: userPrompt },
+    ];
+
+    if (hasRawText) {
+      parts.push({ text: rawText.trim().slice(0, 120000) });
+    } else if (hasBase64) {
+      const EXT_MIME_FALLBACK: Record<string, string> = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.pdf': 'application/pdf',
+        '.txt': 'text/plain',
+        '.csv': 'text/csv',
+        '.doc': 'application/msword',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      };
+      const rawMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
+      const ext = typeof fileName === 'string' ? path.extname(fileName.trim()).toLowerCase() : '';
+      const normalizedMime =
+        !rawMime || rawMime === 'application/octet-stream'
+          ? EXT_MIME_FALLBACK[ext] || 'application/pdf'
+          : rawMime;
+
+      if (!ALLOWED_PARSE_MIME_TYPES.has(normalizedMime)) {
+        return res.status(400).json({
+          error: 'এই ফাইল ফরম্যাটটি AI পার্সার দ্বারা সমর্থিত নয়।',
+        });
+      }
+
+      const cleanBase64 = base64Data.trim();
+      const decodedBytes = Buffer.byteLength(cleanBase64, 'base64');
+      if (decodedBytes <= 0 || decodedBytes > MAX_PARSE_FILE_BYTES) {
+        return res.status(413).json({
+          error: 'ফাইলটি ১৫ মেগাবাইট (MB) সীমার চেয়ে বড়।',
+        });
+      }
+
+      parts.push({
+        inlineData: {
+          mimeType: normalizedMime,
+          data: cleanBase64,
+        },
+      });
+    }
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [{ role: 'user', parts }],
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const jsonText = (response.text || '{}')
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+    const parsed = JSON.parse(jsonText) as { items?: unknown[] };
+    const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+
+    const cleanedItems = rawItems
+      .map((item: any, idx: number) => {
+        const num = Math.round(Number(item?.classNumber));
+        const classNumber = Number.isFinite(num) && num >= 1 && num <= 500 ? num : idx + 1;
+        const topic = typeof item?.topic === 'string' ? item.topic.trim().slice(0, 300) : '';
+        const dateRaw = typeof item?.date === 'string' ? item.date.trim() : '';
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : undefined;
+        const notesRaw = typeof item?.notes === 'string' ? item.notes.trim().slice(0, 400) : '';
+        const notes = notesRaw || undefined;
+        if (!topic) return null;
+        return { classNumber, topic, ...(date ? { date } : {}), ...(notes ? { notes } : {}) };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    return res.json({ success: true, items: cleanedItems });
+  } catch (error) {
+    console.error('Error in /api/parse-annual-plan-file:', error);
+    return res.status(500).json({
+      error: 'ফাইল থেকে ক্লাস ও টপিক তথ্য আলাদা করতে সমস্যা হয়েছে।',
+    });
+  }
+});
+
 async function startServer() {
   const httpServer = http.createServer(app);
 

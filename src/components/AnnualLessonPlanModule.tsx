@@ -374,7 +374,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
       </div>
 
       {/* Top Module Bar & Actions */}
-      <div className="no-print bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-stone-500 dark:text-slate-400">
             <span>Annual Syllabus &amp; Lesson Plan</span>
@@ -421,7 +421,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
       </div>
 
       {/* Filter Bar (Academic Year, Class, Subject, Live Search) */}
-      <div className="no-print bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-3.5 space-y-3">
+      <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-600 dark:text-slate-300">
             <Filter className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
@@ -513,7 +513,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
       </div>
 
       {/* Progress Summary Strip + Completion Bar */}
-      <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-4 space-y-3">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 space-y-3">
         <div className={`grid gap-3 ${isMobileView ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
           <div className="p-3 rounded-lg bg-[#f7f5f0] dark:bg-slate-800/60 border border-stone-200/80 dark:border-slate-700/80">
             <div className="text-[11px] font-medium text-stone-500 dark:text-slate-400">
@@ -580,7 +580,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
 
       {/* Empty State or Responsive Data Table / Cards */}
       {filteredPlans.length === 0 ? (
-        <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-10 text-center space-y-3">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-10 text-center space-y-3">
           <div className="w-12 h-12 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/50 text-[#145343] dark:text-emerald-400 flex items-center justify-center mx-auto">
             <BookOpen className="w-6 h-6" />
           </div>
@@ -626,7 +626,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
             return (
               <div
                 key={entry.id}
-                className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-4 space-y-3"
+                className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-0.5">
@@ -758,11 +758,11 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
         </div>
       ) : (
         /* Desktop Responsive Data Table (Print-Friendly) */
-        <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 overflow-hidden print:border-stone-300">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden print:border-stone-300">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#f7f5f0] dark:bg-slate-900/70 border-b border-stone-200 dark:border-slate-800 text-[11px] font-bold text-stone-600 dark:text-slate-300 uppercase tracking-wide print:bg-stone-100 print:text-slate-900">
+                <tr className="bg-[#f7f5f0]/80 dark:bg-[#08101a]/80 border-b border-stone-200 dark:border-slate-800 text-[11px] font-bold text-stone-600 dark:text-slate-300 uppercase tracking-wide print:bg-stone-100 print:text-slate-900">
                   <th className="py-3 px-3.5 whitespace-nowrap">Month / Term</th>
                   <th className="py-3 px-3.5 min-w-[180px]">Unit / Chapter</th>
                   <th className="py-3 px-3.5 min-w-[220px]">Key Topics</th>

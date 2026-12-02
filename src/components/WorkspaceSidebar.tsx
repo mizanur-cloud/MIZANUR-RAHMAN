@@ -73,13 +73,13 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 
   return (
     <aside className="no-print w-full lg:w-60 shrink-0 space-y-4">
-      <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-3 space-y-4">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
         {/* Live Campus Monitor & Annual Plan Quick Shortcuts */}
         <div className="space-y-1.5">
           <button
             type="button"
             onClick={onOpenLiveDashboard}
-            className="w-full px-2.5 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/50 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-800/80 rounded-lg transition-colors flex items-center justify-between gap-2 text-left whitespace-nowrap"
+            className="w-full px-2.5 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2]/90 dark:bg-emerald-950/55 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-500/30 rounded-xl transition-colors flex items-center justify-between gap-2 text-left whitespace-nowrap"
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Radio className="w-4 h-4 shrink-0" />
@@ -94,9 +94,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           <button
             type="button"
             onClick={onOpenAnnualPlan}
-            className="w-full px-2.5 py-2 text-xs font-bold text-stone-800 dark:text-slate-100 bg-[#f7f5f0] dark:bg-slate-800/70 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/40 hover:text-[#145343] dark:hover:text-emerald-300 border border-stone-200 dark:border-slate-700 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+            className="w-full px-2.5 py-2 text-xs font-bold text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border border-stone-200/90 dark:border-slate-800 rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
           >
-            <ClipboardList className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+            <ClipboardList className="w-4 h-4 text-[#145343] dark:text-[#e5b95c] shrink-0" />
             <span className="truncate">বার্ষিক সিলেবাস ও প্ল্যান</span>
           </button>
         </div>

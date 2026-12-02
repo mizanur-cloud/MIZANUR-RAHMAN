@@ -54,6 +54,47 @@ export interface ProxyPlanResult {
   assignments: ProxyAssignment[];
 }
 
+export type GapCategory =
+  | 'optimal_midday_gap'
+  | 'open_session_gap'
+  | 'tight_bridge_gap'
+  | 'no_scheduled_classes';
+
+export interface GapTimelinePeriod {
+  periodIndex: number;
+  label: string;
+  shortLabel: string;
+  startTime?: string;
+  endTime?: string;
+  state: 'busy_regular' | 'busy_proxy' | 'target_gap' | 'free_gap' | 'break';
+  detail?: string;
+}
+
+export interface AdjacentClassContext {
+  periodIndex: number;
+  periodLabel: string;
+  className: string;
+  subjectName: string;
+  gapDistance: number;
+}
+
+export interface TeacherGapAnalysis {
+  targetPeriodIndex: number;
+  totalTeachingPeriodsOnDay: number;
+  occupiedPeriodsOnDay: number[];
+  gapPeriodsOnDay: number[];
+  gapStreakAtTarget: number;
+  gapBlockRangeLabel: string;
+  isOnCampusDay: boolean;
+  gapCategory: GapCategory;
+  gapCategoryLabel: string;
+  gapSummaryLabel: string;
+  nearestBefore: AdjacentClassContext | null;
+  nearestAfter: AdjacentClassContext | null;
+  gapSuitabilityScore: number;
+  timeline: GapTimelinePeriod[];
+}
+
 export interface RankedProxyCandidate {
   teacher: Teacher;
   workload: TeacherWorkloadSummary;
@@ -61,6 +102,8 @@ export interface RankedProxyCandidate {
   isSameSubject: boolean;
   isSameDepartment: boolean;
   isRecommendedLowestLoad: boolean;
+  isRecommendedGapFit: boolean;
+  gapAnalysis: TeacherGapAnalysis;
   inlineLabel: string; // e.g., "Free | Load: 16/24 | Proxy: 1"
 }
 
@@ -74,6 +117,24 @@ export interface BusyProxyCandidate {
 export interface SlotProxyEvaluation {
   freeCandidates: RankedProxyCandidate[];
   busyCandidates: BusyProxyCandidate[];
+}
+
+export interface PeriodGapAnalysisReport {
+  date: string;
+  day: DayOfWeek;
+  periodIndex: number;
+  periodLabel: string;
+  periodTime: string;
+  freeCandidates: RankedProxyCandidate[];
+  busyCandidates: BusyProxyCandidate[];
+  counts: {
+    totalFree: number;
+    optimalMiddayGap: number;
+    openSessionGap: number;
+    tightBridgeGap: number;
+    offDayFree: number;
+    busyCount: number;
+  };
 }
 
 // Department grouping for discipline-based proxy selection
@@ -97,6 +158,313 @@ function isTeacherBlockedAtDayPeriod(teacher: Teacher, day: DayOfWeek, periodInd
     return true;
   }
   return false;
+}
+
+function resolveDisplayPeriods(
+  periodTimings: PeriodTiming[] | undefined,
+  allEntries: TimetableEntry[],
+  targetPeriodIndex: number
+): PeriodTiming[] {
+  if (periodTimings && periodTimings.length > 0) {
+    return [...periodTimings].sort((a, b) => a.periodIndex - b.periodIndex);
+  }
+  const maxEntryPeriod = allEntries.reduce((m, e) => Math.max(m, e.periodIndex), 0);
+  const count = Math.max(6, maxEntryPeriod, targetPeriodIndex);
+  return Array.from({ length: count }, (_, idx) => ({
+    periodIndex: idx + 1,
+    label: `Period ${idx + 1}`,
+    startTime: '',
+    endTime: '',
+    isBreak: false,
+  }));
+}
+
+function toShortPeriodLabel(period: PeriodTiming, teachingOrderIdx?: number): string {
+  if (period.isBreak || period.isLocked) return 'বিরতি';
+  const numMatch = period.label.match(/\d+/);
+  if (numMatch) return `P${numMatch[0]}`;
+  return teachingOrderIdx !== undefined ? `P${teachingOrderIdx + 1}` : `P${period.periodIndex}`;
+}
+
+export function analyzeTeacherDayGap(params: {
+  teacher: Teacher;
+  date: string;
+  day: DayOfWeek;
+  targetPeriodIndex: number;
+  allEntries: TimetableEntry[];
+  existingProxyLogs: ProxyLogEntry[];
+  classes: SchoolClass[];
+  subjects: Subject[];
+  periodTimings?: PeriodTiming[];
+  workload: TeacherWorkloadSummary;
+  limitEval: AssignmentLimitEvaluation;
+  isSameSubject: boolean;
+  isSameDepartment: boolean;
+  ignoreProxyLogId?: string;
+}): TeacherGapAnalysis {
+  const {
+    teacher,
+    date,
+    day,
+    targetPeriodIndex,
+    allEntries,
+    existingProxyLogs,
+    classes,
+    subjects,
+    periodTimings,
+    workload,
+    limitEval,
+    isSameSubject,
+    isSameDepartment,
+    ignoreProxyLogId,
+  } = params;
+
+  const displayPeriods = resolveDisplayPeriods(periodTimings, allEntries, targetPeriodIndex);
+  const teachingPeriods = displayPeriods.filter(p => !p.isBreak && !p.isLocked);
+  const classMap = new Map(classes.map(c => [c.id, c]));
+  const subjectMap = new Map(subjects.map(s => [s.id, s]));
+
+  interface OccupiedDetail {
+    kind: 'regular' | 'proxy';
+    className: string;
+    subjectName: string;
+  }
+
+  const occupiedMap = new Map<number, OccupiedDetail>();
+  for (const e of allEntries) {
+    if (e.teacherId !== teacher.id || e.day !== day) continue;
+    const clsName = classMap.get(e.classId)?.name || 'Class';
+    const subName = subjectMap.get(e.subjectId)?.name || 'Subject';
+    const existing = occupiedMap.get(e.periodIndex);
+    if (existing) {
+      if (!existing.className.includes(clsName)) {
+        existing.className = `${existing.className}/${clsName}`;
+      }
+    } else {
+      occupiedMap.set(e.periodIndex, {
+        kind: 'regular',
+        className: clsName,
+        subjectName: subName,
+      });
+    }
+  }
+
+  for (const log of existingProxyLogs) {
+    if (
+      log.status === 'cancelled' ||
+      log.id === ignoreProxyLogId ||
+      log.proxyTeacherId !== teacher.id ||
+      log.date !== date
+    ) {
+      continue;
+    }
+    if (!occupiedMap.has(log.periodIndex)) {
+      occupiedMap.set(log.periodIndex, {
+        kind: 'proxy',
+        className: log.className || 'Class',
+        subjectName: log.subjectName || 'Proxy',
+      });
+    }
+  }
+
+  let teachingSeq = 0;
+  const teachingOrderByIdx = new Map<number, number>();
+  for (const p of displayPeriods) {
+    if (!p.isBreak && !p.isLocked) {
+      teachingOrderByIdx.set(p.periodIndex, teachingSeq++);
+    }
+  }
+
+  const timeline: GapTimelinePeriod[] = displayPeriods.map(p => {
+    const orderIdx = teachingOrderByIdx.get(p.periodIndex);
+    const shortLabel = toShortPeriodLabel(p, orderIdx);
+    if (p.isBreak || p.isLocked) {
+      return {
+        periodIndex: p.periodIndex,
+        label: p.label,
+        shortLabel,
+        startTime: p.startTime,
+        endTime: p.endTime,
+        state: 'break',
+        detail: 'টিফিন বিরতি',
+      };
+    }
+
+    if (p.periodIndex === targetPeriodIndex && !occupiedMap.has(p.periodIndex)) {
+      return {
+        periodIndex: p.periodIndex,
+        label: p.label,
+        shortLabel,
+        startTime: p.startTime,
+        endTime: p.endTime,
+        state: 'target_gap',
+        detail: 'লক্ষ্য ফ্রি পিরিয়ড (প্রস্তাবিত)',
+      };
+    }
+
+    const occ = occupiedMap.get(p.periodIndex);
+    if (occ) {
+      return {
+        periodIndex: p.periodIndex,
+        label: p.label,
+        shortLabel,
+        startTime: p.startTime,
+        endTime: p.endTime,
+        state: occ.kind === 'proxy' ? 'busy_proxy' : 'busy_regular',
+        detail: `${occ.kind === 'proxy' ? 'প্রক্সি: ' : ''}${occ.className} · ${occ.subjectName}`,
+      };
+    }
+
+    return {
+      periodIndex: p.periodIndex,
+      label: p.label,
+      shortLabel,
+      startTime: p.startTime,
+      endTime: p.endTime,
+      state: 'free_gap',
+      detail: 'ফ্রি গ্যাপ পিরিয়ড',
+    };
+  });
+
+  const occupiedPeriodsOnDay = teachingPeriods
+    .filter(p => occupiedMap.has(p.periodIndex))
+    .map(p => p.periodIndex);
+  const gapPeriodsOnDay = teachingPeriods
+    .filter(p => !occupiedMap.has(p.periodIndex))
+    .map(p => p.periodIndex);
+
+  const targetPos = teachingPeriods.findIndex(p => p.periodIndex === targetPeriodIndex);
+  let startPos = targetPos;
+  let endPos = targetPos;
+  if (targetPos !== -1) {
+    while (startPos > 0 && !occupiedMap.has(teachingPeriods[startPos - 1].periodIndex)) {
+      startPos--;
+    }
+    while (
+      endPos < teachingPeriods.length - 1 &&
+      !occupiedMap.has(teachingPeriods[endPos + 1].periodIndex)
+    ) {
+      endPos++;
+    }
+  }
+
+  const gapStreakAtTarget = targetPos !== -1 ? endPos - startPos + 1 : 1;
+  const startShort =
+    startPos !== -1
+      ? toShortPeriodLabel(teachingPeriods[startPos], teachingOrderByIdx.get(teachingPeriods[startPos].periodIndex))
+      : `P${targetPeriodIndex}`;
+  const endShort =
+    endPos !== -1
+      ? toShortPeriodLabel(teachingPeriods[endPos], teachingOrderByIdx.get(teachingPeriods[endPos].periodIndex))
+      : `P${targetPeriodIndex}`;
+  const gapBlockRangeLabel = startPos === endPos ? startShort : `${startShort}–${endShort}`;
+
+  let nearestBefore: AdjacentClassContext | null = null;
+  if (targetPos > 0) {
+    for (let idx = targetPos - 1; idx >= 0; idx--) {
+      const tp = teachingPeriods[idx];
+      const occ = occupiedMap.get(tp.periodIndex);
+      if (occ) {
+        nearestBefore = {
+          periodIndex: tp.periodIndex,
+          periodLabel: toShortPeriodLabel(tp, teachingOrderByIdx.get(tp.periodIndex)),
+          className: occ.className,
+          subjectName: occ.subjectName,
+          gapDistance: targetPos - idx,
+        };
+        break;
+      }
+    }
+  }
+
+  let nearestAfter: AdjacentClassContext | null = null;
+  if (targetPos !== -1 && targetPos < teachingPeriods.length - 1) {
+    for (let idx = targetPos + 1; idx < teachingPeriods.length; idx++) {
+      const tp = teachingPeriods[idx];
+      const occ = occupiedMap.get(tp.periodIndex);
+      if (occ) {
+        nearestAfter = {
+          periodIndex: tp.periodIndex,
+          periodLabel: toShortPeriodLabel(tp, teachingOrderByIdx.get(tp.periodIndex)),
+          className: occ.className,
+          subjectName: occ.subjectName,
+          gapDistance: idx - targetPos,
+        };
+        break;
+      }
+    }
+  }
+
+  const isOnCampusDay = occupiedPeriodsOnDay.length > 0;
+  const exceedsConsecutive = limitEval.projectedConsecutive > limitEval.consecutiveMax;
+
+  let gapCategory: GapCategory;
+  let gapCategoryLabel: string;
+  let gapSummaryLabel: string;
+
+  if (!isOnCampusDay) {
+    gapCategory = 'no_scheduled_classes';
+    gapCategoryLabel = 'ক্লাসহীন দিন (সারা দিন ফ্রি)';
+    gapSummaryLabel = `এই দিনে কোনো নিয়মিত ক্লাস নেই (${gapPeriodsOnDay.length}টি পিরিয়ড গ্যাপ)`;
+  } else if (exceedsConsecutive) {
+    gapCategory = 'tight_bridge_gap';
+    gapCategoryLabel = 'সংযুক্ত গ্যাপ (একটানা চাপ)';
+    const neighbors = [nearestBefore?.periodLabel, nearestAfter?.periodLabel]
+      .filter(Boolean)
+      .join(' ও ');
+    gapSummaryLabel = neighbors
+      ? `${gapBlockRangeLabel} গ্যাপ · ${neighbors}-এর মাঝে নিলে একটানা ${limitEval.projectedConsecutive} ক্লাস হবে`
+      : `${gapBlockRangeLabel} গ্যাপ · নিলে একটানা ${limitEval.projectedConsecutive} ক্লাস হবে`;
+  } else if (nearestBefore && nearestAfter) {
+    gapCategory = 'optimal_midday_gap';
+    gapCategoryLabel = 'মিড-ডে টিচিং গ্যাপ';
+    gapSummaryLabel = `${gapBlockRangeLabel} ফ্রি (${gapStreakAtTarget} পিরিয়ড গ্যাপ) · আগে ${nearestBefore.periodLabel} (${nearestBefore.className}), পরে ${nearestAfter.periodLabel} (${nearestAfter.className})`;
+  } else {
+    gapCategory = 'open_session_gap';
+    gapCategoryLabel = 'সেশনের আগে/পরে ফ্রি';
+    gapSummaryLabel = nearestBefore
+      ? `${gapBlockRangeLabel} ফ্রি (${gapStreakAtTarget} পিরিয়ড গ্যাপ) · আগে ${nearestBefore.periodLabel} (${nearestBefore.className})`
+      : `${gapBlockRangeLabel} ফ্রি (${gapStreakAtTarget} পিরিয়ড গ্যাপ) · পরে ${nearestAfter!.periodLabel} (${nearestAfter!.className})`;
+  }
+
+  // Deterministic suitability score prioritizing active-day comfortable teaching gaps + low workload
+  let score = 0;
+  if (gapCategory === 'optimal_midday_gap') {
+    score = 420 + (gapStreakAtTarget >= 2 ? 45 : 22);
+  } else if (gapCategory === 'open_session_gap') {
+    score = 350 + (gapStreakAtTarget >= 2 ? 25 : 10);
+  } else if (gapCategory === 'no_scheduled_classes') {
+    score = 230;
+  } else {
+    score = 135;
+  }
+
+  if (isSameSubject) score += 45;
+  else if (isSameDepartment) score += 20;
+
+  score -= workload.totalWeeklyLoad * 3;
+  score -= workload.totalDailyLoad * 8;
+  score -= workload.proxyWeeklyPeriods * 10;
+
+  if (limitEval.hasOverloadWarning) score -= 280;
+  else if (limitEval.isNearLimit) score -= 40;
+
+  return {
+    targetPeriodIndex,
+    totalTeachingPeriodsOnDay: teachingPeriods.length,
+    occupiedPeriodsOnDay,
+    gapPeriodsOnDay,
+    gapStreakAtTarget,
+    gapBlockRangeLabel,
+    isOnCampusDay,
+    gapCategory,
+    gapCategoryLabel,
+    gapSummaryLabel,
+    nearestBefore,
+    nearestAfter,
+    gapSuitabilityScore: score,
+    timeline,
+  };
 }
 
 /**
@@ -143,8 +511,7 @@ export function isEligibleForProxy(teacher: Teacher, classes?: SchoolClass[]): b
 
 /**
  * Evaluates all teachers for a specific `(date, day, periodIndex)` slot,
- * cleanly separating Available/Free teachers (ranked primarily by lowest total
- * weekly load = Regular + Proxy) from Busy/Absent/Exempt teachers.
+ * analyzing both workload limits AND each teacher's current teaching gaps on that day & period.
  */
 export function evaluateProxyCandidatesForSlot(params: {
   date: string;
@@ -157,9 +524,10 @@ export function evaluateProxyCandidatesForSlot(params: {
   teachers: Teacher[];
   classes: SchoolClass[];
   subjects: Subject[];
+  periodTimings?: PeriodTiming[];
   ignoreProxyLogId?: string;
   pendingSameDatePeriods?: { teacherId: string; periodIndex: number }[];
-  sortMode?: 'lowest_load' | 'subject_first';
+  sortMode?: 'lowest_load' | 'subject_first' | 'gap_fit';
   settings?: SchoolSettings;
 }): SlotProxyEvaluation {
   const {
@@ -172,13 +540,15 @@ export function evaluateProxyCandidatesForSlot(params: {
     existingProxyLogs,
     teachers,
     classes,
+    subjects,
+    periodTimings,
     ignoreProxyLogId,
     pendingSameDatePeriods = [],
     sortMode = 'lowest_load',
     settings,
   } = params;
 
-  const subjectDept = getDepartmentOfSubject(subjectId);
+  const subjectDept = subjectId ? getDepartmentOfSubject(subjectId) : null;
   const freeCandidates: RankedProxyCandidate[] = [];
   const busyCandidates: BusyProxyCandidate[] = [];
 
@@ -296,10 +666,27 @@ export function evaluateProxyCandidatesForSlot(params: {
       settings,
     });
 
-    const isSameSubject = teacher.subjectIds.includes(subjectId);
+    const isSameSubject = Boolean(subjectId && teacher.subjectIds.includes(subjectId));
     const isSameDepartment = Boolean(
-      subjectDept && teacher.subjectIds.some(sId => getDepartmentOfSubject(sId) === subjectDept)
+      subjectId && subjectDept && teacher.subjectIds.some(sId => getDepartmentOfSubject(sId) === subjectDept)
     );
+
+    const gapAnalysis = analyzeTeacherDayGap({
+      teacher,
+      date,
+      day,
+      targetPeriodIndex: periodIndex,
+      allEntries,
+      existingProxyLogs,
+      classes,
+      subjects,
+      periodTimings,
+      workload,
+      limitEval,
+      isSameSubject,
+      isSameDepartment,
+      ignoreProxyLogId,
+    });
 
     freeCandidates.push({
       teacher,
@@ -308,6 +695,8 @@ export function evaluateProxyCandidatesForSlot(params: {
       isSameSubject,
       isSameDepartment,
       isRecommendedLowestLoad: false,
+      isRecommendedGapFit: false,
+      gapAnalysis,
       inlineLabel: `Free | Load: ${workload.totalWeeklyLoad}/${workload.weeklyMax} | Proxy: ${workload.proxyWeeklyPeriods}`,
     });
   }
@@ -316,6 +705,12 @@ export function evaluateProxyCandidatesForSlot(params: {
     const aOver = a.limitEval.hasOverloadWarning ? 1 : 0;
     const bOver = b.limitEval.hasOverloadWarning ? 1 : 0;
     if (aOver !== bOver) return aOver - bOver;
+
+    if (sortMode === 'gap_fit') {
+      if (a.gapAnalysis.gapSuitabilityScore !== b.gapAnalysis.gapSuitabilityScore) {
+        return b.gapAnalysis.gapSuitabilityScore - a.gapAnalysis.gapSuitabilityScore;
+      }
+    }
 
     if (sortMode === 'subject_first') {
       if (a.isSameSubject !== b.isSameSubject) return a.isSameSubject ? -1 : 1;
@@ -337,18 +732,102 @@ export function evaluateProxyCandidatesForSlot(params: {
   });
 
   if (freeCandidates.length > 0) {
-    // Tag the lowest-load eligible (non-overloaded if available) candidate(s)
     const nonOverPool = freeCandidates.filter(c => !c.limitEval.hasOverloadWarning);
     const refPool = nonOverPool.length > 0 ? nonOverPool : freeCandidates;
     const minWeeklyLoad = Math.min(...refPool.map(c => c.workload.totalWeeklyLoad));
+    const maxGapScore = Math.max(...refPool.map(c => c.gapAnalysis.gapSuitabilityScore));
     for (const c of refPool) {
       if (c.workload.totalWeeklyLoad === minWeeklyLoad) {
         c.isRecommendedLowestLoad = true;
+      }
+      if (c.gapAnalysis.gapSuitabilityScore === maxGapScore) {
+        c.isRecommendedGapFit = true;
       }
     }
   }
 
   return { freeCandidates, busyCandidates };
+}
+
+/**
+ * Standalone analyzer for any specific `(date, day, periodIndex)` slot:
+ * analyzes every teacher's current teaching gaps on that day & period and ranks substitute candidates.
+ */
+export function analyzePeriodTeachingGaps(params: {
+  date: string;
+  day: DayOfWeek;
+  periodIndex: number;
+  subjectId?: string;
+  absentTeacherIdsOnDate: string[];
+  allEntries: TimetableEntry[];
+  existingProxyLogs: ProxyLogEntry[];
+  teachers: Teacher[];
+  classes: SchoolClass[];
+  subjects: Subject[];
+  periodTimings: PeriodTiming[];
+  settings?: SchoolSettings;
+}): PeriodGapAnalysisReport {
+  const {
+    date,
+    day,
+    periodIndex,
+    subjectId = '',
+    absentTeacherIdsOnDate,
+    allEntries,
+    existingProxyLogs,
+    teachers,
+    classes,
+    subjects,
+    periodTimings,
+    settings,
+  } = params;
+
+  const period = periodTimings.find(p => p.periodIndex === periodIndex);
+  const evaluation = evaluateProxyCandidatesForSlot({
+    date,
+    day,
+    periodIndex,
+    subjectId,
+    absentTeacherIdsOnDate,
+    allEntries,
+    existingProxyLogs,
+    teachers,
+    classes,
+    subjects,
+    periodTimings,
+    sortMode: 'gap_fit',
+    settings,
+  });
+
+  let optimalMiddayGap = 0;
+  let openSessionGap = 0;
+  let tightBridgeGap = 0;
+  let offDayFree = 0;
+
+  for (const c of evaluation.freeCandidates) {
+    if (c.gapAnalysis.gapCategory === 'optimal_midday_gap') optimalMiddayGap++;
+    else if (c.gapAnalysis.gapCategory === 'open_session_gap') openSessionGap++;
+    else if (c.gapAnalysis.gapCategory === 'tight_bridge_gap') tightBridgeGap++;
+    else offDayFree++;
+  }
+
+  return {
+    date,
+    day,
+    periodIndex,
+    periodLabel: period?.label || `Period ${periodIndex}`,
+    periodTime: period ? `${period.startTime} – ${period.endTime}` : '',
+    freeCandidates: evaluation.freeCandidates,
+    busyCandidates: evaluation.busyCandidates,
+    counts: {
+      totalFree: evaluation.freeCandidates.length,
+      optimalMiddayGap,
+      openSessionGap,
+      tightBridgeGap,
+      offDayFree,
+      busyCount: evaluation.busyCandidates.length,
+    },
+  };
 }
 
 export function generateDailyProxyPlan(
@@ -448,6 +927,7 @@ export function generateDailyProxyPlan(
       teachers,
       classes,
       subjects,
+      periodTimings,
       pendingSameDatePeriods,
       sortMode: 'subject_first',
       settings,

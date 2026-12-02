@@ -119,7 +119,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
       {/* Fixed Bottom Thumb Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="no-print fixed bottom-0 left-0 right-0 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-[430px] z-40 bg-white/95 dark:bg-[#141a20]/95 backdrop-blur-lg border-t border-stone-200/90 dark:border-slate-800 md:rounded-b-[2rem] pb-[env(safe-area-inset-bottom)]"
+        className="no-print fixed bottom-0 left-0 right-0 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-[430px] z-40 bg-white/88 dark:bg-[#08101b]/90 backdrop-blur-xl border-t border-stone-200/85 dark:border-emerald-500/20 md:rounded-b-[2rem] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 h-16 items-center">
           <button
@@ -250,7 +250,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-[430px] max-h-[85vh] bg-white dark:bg-[#141a20] rounded-t-3xl border-t border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-[430px] max-h-[85vh] bg-white/95 dark:bg-[#0c1420]/96 backdrop-blur-xl rounded-t-3xl border-t border-stone-200 dark:border-emerald-500/20 shadow-2xl flex flex-col overflow-hidden"
           >
             {/* Drag handle + Sheet Header */}
             <div className="pt-2.5 pb-3 px-5 border-b border-stone-200 dark:border-slate-800 shrink-0">

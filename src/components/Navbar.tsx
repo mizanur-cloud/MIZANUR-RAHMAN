@@ -122,7 +122,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   })();
 
   return (
-    <header className="no-print sticky top-0 z-40 bg-white/95 dark:bg-[#141a20]/95 backdrop-blur-md border-b border-stone-200 dark:border-slate-800 transition-colors">
+    <header className="no-print sticky top-0 z-40 bg-white/84 dark:bg-[#08101b]/86 backdrop-blur-xl border-b border-stone-200/85 dark:border-emerald-500/15 transition-colors">
       <div className={isMobileView ? 'px-3.5' : 'max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8'}>
         <div className={`flex items-center justify-between gap-2 ${isMobileView ? 'h-14' : 'h-16 gap-3'}`}>
           {/* Zone 1: Custom Engraved Crest Emblem & Institution Title */}

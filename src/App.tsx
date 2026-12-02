@@ -89,6 +89,7 @@ import {
 import { isSlotDismissed } from './services/scheduleTiers';
 
 // Components
+import { AmbientCrestBackground } from './components/AmbientCrestBackground';
 import { Navbar, WorkspaceTab } from './components/Navbar';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { ComplianceAuditPanel } from './components/ComplianceAuditPanel';
@@ -1970,17 +1971,21 @@ export default function App() {
     <div
       className={
         isMobileView
-          ? 'min-h-screen bg-[#f7f5f0] md:bg-stone-200/75 dark:bg-[#0d1115] md:dark:bg-[#070a0d] md:py-4 md:px-4 font-sans transition-colors'
-          : 'min-h-screen bg-[#f7f5f0] dark:bg-[#0d1115] text-stone-800 dark:text-stone-100 flex flex-col font-sans transition-colors'
+          ? 'relative min-h-screen bg-[#e9e4d8] md:bg-stone-200/80 dark:bg-[#050810] md:dark:bg-[#04070d] md:py-4 md:px-4 font-sans transition-colors'
+          : 'relative min-h-screen text-stone-800 dark:text-slate-100 flex flex-col font-sans transition-colors'
       }
     >
+      {!isMobileView && <AmbientCrestBackground />}
+
       <div
         className={
           isMobileView
-            ? 'w-full md:max-w-[430px] md:mx-auto bg-[#f7f5f0] dark:bg-[#0d1115] text-stone-800 dark:text-stone-100 min-h-screen md:min-h-[calc(100vh-2rem)] flex flex-col md:rounded-[2rem] md:border md:border-stone-200 md:dark:border-slate-800 md:shadow-2xl md:overflow-x-clip'
-            : 'flex-1 flex flex-col'
+            ? 'relative w-full md:max-w-[430px] md:mx-auto text-stone-800 dark:text-slate-100 min-h-screen md:min-h-[calc(100vh-2rem)] flex flex-col md:rounded-[2rem] md:border md:border-stone-200/90 md:dark:border-emerald-500/20 md:shadow-2xl md:overflow-x-clip overflow-hidden'
+            : 'relative z-10 flex-1 flex flex-col'
         }
       >
+        {isMobileView && <AmbientCrestBackground contained />}
+        <div className={isMobileView ? 'relative z-10 flex-1 flex flex-col' : 'flex-1 flex flex-col'}>
       {/* Top 3-Zone Navigation Header */}
       <Navbar
         activeTab={activeTab}
@@ -2115,7 +2120,7 @@ export default function App() {
 
         <main className="flex-1 min-w-0">
           {routeAccessDenied ? (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900 p-8 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
+            <div className="bg-white/88 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-rose-200 dark:border-rose-900/70 p-8 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
               <div className="w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
                 <Lock className="w-7 h-7" />
               </div>
@@ -2158,6 +2163,8 @@ export default function App() {
                   periodTimings={data.settings.periodTimings}
                   entries={data.entries}
                   proxyLogs={proxyLogs}
+                  annualPlans={annualPlans}
+                  lessonPlans={lessonPlans}
                   settings={data.settings}
                   onSelectClassSection={(cId, sId) => {
                     setSelectedClassId(cId);
@@ -2327,7 +2334,7 @@ export default function App() {
 
       {/* Footer */}
       <footer
-        className={`no-print border-t border-stone-200 dark:border-slate-800 py-5 mt-auto bg-white/80 dark:bg-[#141a20]/80 ${
+        className={`no-print border-t border-stone-200/80 dark:border-emerald-500/15 py-5 mt-auto bg-white/75 dark:bg-[#09111c]/80 backdrop-blur-md ${
           isMobileView ? 'pb-24 px-3' : ''
         }`}
       >
@@ -2338,7 +2345,7 @@ export default function App() {
         >
           <div className="flex items-center gap-2.5 flex-wrap justify-center sm:justify-start">
             <SchoolCrestLogo className="w-5 h-5 shrink-0" />
-            <span className="font-semibold text-stone-700 dark:text-slate-300">
+            <span className="font-semibold text-stone-700 dark:text-slate-200">
               {data.settings.schoolName}
             </span>
             <span>·</span>
@@ -2346,11 +2353,12 @@ export default function App() {
             <span>·</span>
             <span>Principal: {data.settings.principalName}</span>
           </div>
-          <div>
+          <div className="text-stone-500 dark:text-[#e5b95c]/80 font-medium">
             একাডেমিক টাইমটেবিল ও ক্যাম্পাস রুটিন ম্যানেজমেন্ট
           </div>
         </div>
       </footer>
+      </div>
 
       {isMobileView && (
         <MobileNavigationDock

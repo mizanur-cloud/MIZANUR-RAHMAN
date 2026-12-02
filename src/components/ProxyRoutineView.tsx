@@ -12,9 +12,12 @@ import {
   TimetableEntry,
 } from '../types';
 import {
+  GapCategory,
+  PeriodGapAnalysisReport,
   ProxyAssignment,
   ProxyPlanResult,
   RankedProxyCandidate,
+  analyzePeriodTeachingGaps,
   evaluateProxyCandidatesForSlot,
   generateDailyProxyPlan,
   isEligibleForProxy,
@@ -32,14 +35,17 @@ import {
   getLocalDateStr,
   getWeekBoundsForDate,
 } from '../services/workloadService';
+import { resolveLiveSlotStatus } from '../services/livePeriodClock';
 import { useViewMode } from '../context/ViewModeContext';
 import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   Award,
   BarChart3,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -62,7 +68,7 @@ import {
   X,
 } from 'lucide-react';
 
-type ProxySubTab = 'planner' | 'workload' | 'report';
+type ProxySubTab = 'planner' | 'gap_finder' | 'workload' | 'report';
 type ReportRangePreset = 'today' | 'week' | 'month' | 'all' | 'custom';
 
 interface SlotItem {
@@ -176,11 +182,36 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   }, [selectedDate, dailyAbsences]);
 
   const [focusedSlotKey, setFocusedSlotKey] = useState<string | null>(null);
-  const [suggestionSortMode, setSuggestionSortMode] = useState<'lowest_load' | 'subject_first'>('lowest_load');
+  const [suggestionSortMode, setSuggestionSortMode] = useState<'gap_fit' | 'lowest_load' | 'subject_first'>('gap_fit');
   const [customSubstituteMap, setCustomSubstituteMap] = useState<Record<string, string>>({});
   const [showBusyTeachers, setShowBusyTeachers] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [ruleErrorNotice, setRuleErrorNotice] = useState<string | null>(null);
+
+  const nonBreakPeriods = useMemo(
+    () =>
+      [...periodTimings]
+        .filter(p => !p.isBreak && !p.isLocked)
+        .sort((a, b) => a.periodIndex - b.periodIndex),
+    [periodTimings]
+  );
+
+  const livePeriodSnapshot = useMemo(
+    () => resolveLiveSlotStatus(periodTimings, settings.workingDays, new Date()),
+    [periodTimings, settings.workingDays]
+  );
+
+  const [gapFinderPeriodIndex, setGapFinderPeriodIndex] = useState<number>(() => {
+    const live = resolveLiveSlotStatus(periodTimings, settings.workingDays, new Date());
+    if (live.currentWindow && !live.currentWindow.period.isBreak && !live.currentWindow.period.isLocked) {
+      return live.currentWindow.period.periodIndex;
+    }
+    return periodTimings.find(p => !p.isBreak && !p.isLocked)?.periodIndex || 1;
+  });
+  const [gapFinderSubjectId, setGapFinderSubjectId] = useState<string>('');
+  const [gapFinderCategoryFilter, setGapFinderCategoryFilter] = useState<'all' | GapCategory>('all');
+  const [gapFinderSearch, setGapFinderSearch] = useState<string>('');
+  const [showGapFinderBusy, setShowGapFinderBusy] = useState<boolean>(false);
 
   // Override confirmation modal + Delete confirmation modal + Manual modal
   const [pendingOverride, setPendingOverride] = useState<PendingOverrideRequest | null>(null);
@@ -329,7 +360,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
     [dailySlots, focusedSlotKey]
   );
 
-  // Smart Free Teacher evaluation for focusedSlot
+  // Smart Free Teacher evaluation for focusedSlot (includes full Day/Period teaching gap analysis)
   const focusedSlotEvaluation = useMemo(() => {
     if (!focusedSlot) return null;
     return evaluateProxyCandidatesForSlot({
@@ -343,10 +374,86 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       teachers,
       classes,
       subjects,
+      periodTimings,
       ignoreProxyLogId: focusedSlot.savedLog?.id,
       sortMode: suggestionSortMode,
+      settings,
     });
-  }, [focusedSlot, absentTeacherIds, entries, proxyLogs, teachers, classes, subjects, suggestionSortMode]);
+  }, [focusedSlot, absentTeacherIds, entries, proxyLogs, teachers, classes, subjects, periodTimings, suggestionSortMode, settings]);
+
+  // Period-by-Period Teaching Gap Finder data for (selectedDate, selectedDay)
+  const periodGapCountsMap = useMemo(() => {
+    const counts = new Map<number, { free: number; optimalGap: number }>();
+    for (const p of nonBreakPeriods) {
+      const res = evaluateProxyCandidatesForSlot({
+        date: selectedDate,
+        day: selectedDay,
+        periodIndex: p.periodIndex,
+        subjectId: gapFinderSubjectId,
+        absentTeacherIdsOnDate: absentTeacherIds,
+        allEntries: entries,
+        existingProxyLogs: proxyLogs,
+        teachers,
+        classes,
+        subjects,
+        periodTimings,
+        sortMode: 'gap_fit',
+        settings,
+      });
+      const optimalGap = res.freeCandidates.filter(
+        c =>
+          c.gapAnalysis.gapCategory === 'optimal_midday_gap' ||
+          c.gapAnalysis.gapCategory === 'open_session_gap'
+      ).length;
+      counts.set(p.periodIndex, { free: res.freeCandidates.length, optimalGap });
+    }
+    return counts;
+  }, [nonBreakPeriods, selectedDate, selectedDay, gapFinderSubjectId, absentTeacherIds, entries, proxyLogs, teachers, classes, subjects, periodTimings, settings]);
+
+  const gapFinderReport: PeriodGapAnalysisReport = useMemo(
+    () =>
+      analyzePeriodTeachingGaps({
+        date: selectedDate,
+        day: selectedDay,
+        periodIndex: gapFinderPeriodIndex,
+        subjectId: gapFinderSubjectId,
+        absentTeacherIdsOnDate: absentTeacherIds,
+        allEntries: entries,
+        existingProxyLogs: proxyLogs,
+        teachers,
+        classes,
+        subjects,
+        periodTimings,
+        settings,
+      }),
+    [selectedDate, selectedDay, gapFinderPeriodIndex, gapFinderSubjectId, absentTeacherIds, entries, proxyLogs, teachers, classes, subjects, periodTimings, settings]
+  );
+
+  const filteredGapFinderCandidates = useMemo(() => {
+    const q = gapFinderSearch.trim().toLowerCase();
+    return gapFinderReport.freeCandidates.filter(c => {
+      if (gapFinderCategoryFilter !== 'all' && c.gapAnalysis.gapCategory !== gapFinderCategoryFilter) {
+        return false;
+      }
+      if (q) {
+        const subNames = c.teacher.subjectIds
+          .map(sId => subjectMap.get(sId)?.name || '')
+          .join(' ')
+          .toLowerCase();
+        const hit =
+          c.teacher.name.toLowerCase().includes(q) ||
+          c.teacher.initials.toLowerCase().includes(q) ||
+          subNames.includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [gapFinderReport.freeCandidates, gapFinderCategoryFilter, gapFinderSearch, subjectMap]);
+
+  const gapFinderUnassignedSlots = useMemo(
+    () => dailySlots.filter(s => s.periodIndex === gapFinderPeriodIndex && !s.savedLog),
+    [dailySlots, gapFinderPeriodIndex]
+  );
 
   // Reset manual preview overrides and re-run automatic matching
   const handleAutoMatchReset = () => {
@@ -374,7 +481,9 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       teachers,
       classes,
       subjects,
+      periodTimings,
       ignoreProxyLogId: slot.savedLog?.id,
+      settings,
     });
     const candidate = evalRes.freeCandidates.find(c => c.teacher.id === substituteTeacherId);
     if (!candidate) {
@@ -582,6 +691,8 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       teachers,
       classes,
       subjects,
+      periodTimings,
+      settings,
     });
   }, [
     isManualModalOpen,
@@ -595,18 +706,47 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
     teachers,
     classes,
     subjects,
+    periodTimings,
+    settings,
   ]);
 
-  const handleOpenManualModal = () => {
+  const handleOpenManualModal = (prefill?: {
+    periodIndex?: number;
+    subjectId?: string;
+    proxyTeacherId?: string;
+  }) => {
     const firstCls = classes[0];
     setManualClassId(firstCls?.id || '');
     setManualSectionId(firstCls?.sections[0]?.id || '');
-    const firstPeriod = periodTimings.find(p => !p.isBreak)?.periodIndex || 1;
-    setManualPeriodIndex(firstPeriod);
-    setManualSubjectId(subjects[0]?.id || '');
-    setManualAbsentTeacherId(absentTeacherIds[0] || teachers[0]?.id || '');
-    setManualProxyTeacherId('');
+    const defaultPeriod = prefill?.periodIndex || periodTimings.find(p => !p.isBreak)?.periodIndex || 1;
+    setManualPeriodIndex(defaultPeriod);
+    setManualSubjectId(prefill?.subjectId || subjects[0]?.id || '');
+    const defaultAbsent =
+      absentTeacherIds.find(id => id !== prefill?.proxyTeacherId) ||
+      teachers.find(t => t.id !== prefill?.proxyTeacherId)?.id ||
+      teachers[0]?.id ||
+      '';
+    setManualAbsentTeacherId(defaultAbsent);
+    setManualProxyTeacherId(prefill?.proxyTeacherId || '');
     setIsManualModalOpen(true);
+  };
+
+  const handleAssignFromGapFinder = async (candidate: RankedProxyCandidate) => {
+    const exactMatchSlot =
+      (gapFinderSubjectId
+        ? gapFinderUnassignedSlots.find(s => s.subjectId === gapFinderSubjectId)
+        : undefined) || gapFinderUnassignedSlots[0];
+
+    if (exactMatchSlot) {
+      await handleAssignCandidate(exactMatchSlot, candidate);
+      return;
+    }
+
+    handleOpenManualModal({
+      periodIndex: gapFinderPeriodIndex,
+      subjectId: gapFinderSubjectId || candidate.teacher.subjectIds[0] || subjects[0]?.id || '',
+      proxyTeacherId: candidate.teacher.id,
+    });
   };
 
   const handleManualModalSubmit = async (e: React.FormEvent) => {
@@ -877,11 +1017,11 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   return (
     <div className={isMobileView ? 'space-y-3.5' : 'space-y-5'}>
       {/* Top Sub-Tab Navigation */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-2 sm:p-2.5 flex items-center gap-1.5 overflow-x-auto scrollbar-none shadow-2xs">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-2 sm:p-2.5 flex items-center gap-1.5 overflow-x-auto scrollbar-none shadow-2xs">
         <button
           type="button"
           onClick={() => setActiveSubTab('planner')}
-          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
             activeSubTab === 'planner'
               ? 'bg-[#145343] text-white shadow-xs'
               : 'text-stone-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
@@ -890,10 +1030,26 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
           <Sparkles className="w-4 h-4" />
           <span>প্রক্সি ও স্মার্ট সাজেশন</span>
           {dailySlots.length > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-white/20 font-mono">
-              {dailySlots.length}
+            <span className="font-mono tabular-nums text-[11px] opacity-85">
+              · {dailySlots.length}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('gap_finder')}
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+            activeSubTab === 'gap_finder'
+              ? 'bg-[#145343] text-white shadow-xs'
+              : 'text-stone-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <CalendarClock className="w-4 h-4" />
+          <span>টিচিং গ্যাপ অটো-সাজেস্ট</span>
+          <span className="font-mono tabular-nums text-[11px] opacity-85">
+            · {gapFinderReport.counts.totalFree} ফ্রি
+          </span>
         </button>
 
         <button
@@ -937,7 +1093,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       {activeSubTab === 'planner' && (
         <div className="space-y-4">
           {/* Date & Day Control Header */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 sm:p-5 shadow-2xs space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -976,8 +1132,17 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleOpenManualModal}
-                  className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f4034] rounded-xl flex items-center gap-1.5 shadow-xs"
+                  onClick={() => setActiveSubTab('gap_finder')}
+                  className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dcebe4] dark:hover:bg-emerald-900/50 border border-[#bfd5cc] dark:border-emerald-800 rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>পিরিয়ড গ্যাপ দিয়ে খুঁজুন</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenManualModal()}
+                  className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f4034] rounded-xl flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>ম্যানুয়াল প্রক্সি যোগ</span>
@@ -1080,7 +1245,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
           </div>
 
           {/* Absent Teacher Selection Strip */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 shadow-2xs space-y-3">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 shadow-2xs space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold text-stone-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -1151,7 +1316,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
 
           {/* Daily Summary KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-stone-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">মোট প্রক্সি ক্লাস</div>
                 <div className="text-xl font-bold text-stone-900 dark:text-white font-mono mt-0.5">
@@ -1161,7 +1326,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
               <Clock className="w-5 h-5 text-amber-500 shrink-0" />
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-stone-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">লগে সংরক্ষিত</div>
                 <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono mt-0.5">
@@ -1171,7 +1336,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
               <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-stone-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">অটো-সাজেশন প্রস্তুত</div>
                 <div className="text-xl font-bold text-[#145343] dark:text-emerald-400 font-mono mt-0.5">
@@ -1181,7 +1346,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
               <Sparkles className="w-5 h-5 text-[#145343] dark:text-emerald-400 shrink-0" />
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-stone-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">বাকি / খালি</div>
                 <div
@@ -1203,7 +1368,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
           {/* Main 2-Column Workspace (Affected Slots Left + Smart Free Teacher Suggestions Right) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
             {/* Affected Class Slots Column */}
-            <div className="xl:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden shadow-2xs">
+            <div className="xl:col-span-7 bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-2xs">
               <div className="p-4 border-b border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-stone-900 dark:text-white">
@@ -1265,8 +1430,10 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                       teachers,
                       classes,
                       subjects,
+                      periodTimings,
                       ignoreProxyLogId: saved?.id,
-                      sortMode: 'subject_first',
+                      sortMode: suggestionSortMode,
+                      settings,
                     });
                     const selectedTeacherId =
                       saved?.proxyTeacherId ||
@@ -1288,7 +1455,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                         onClick={() => setFocusedSlotKey(slot.slotKey)}
                         className={`p-3.5 sm:p-4 cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-[#eef5f2]/70 dark:bg-emerald-950/30 border-l-4 border-l-[#145343]'
+                            ? 'bg-[#eef5f2]/90 dark:bg-emerald-950/35 ring-1 ring-inset ring-[#145343]/35 dark:ring-emerald-400/35'
                             : 'hover:bg-stone-50 dark:hover:bg-slate-800/40'
                         }`}
                       >
@@ -1433,7 +1600,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
             </div>
 
             {/* Smart Free Teacher Suggestion Panel Column */}
-            <div className="xl:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden shadow-2xs xl:sticky xl:top-20">
+            <div className="xl:col-span-5 bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-2xs xl:sticky xl:top-20">
               <div className="p-4 border-b border-stone-100 dark:border-slate-800 bg-gradient-to-r from-[#145343]/10 to-transparent space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1449,18 +1616,31 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                   )}
                 </div>
 
-                {/* Sort Toggle: Lowest Load (New) vs Same Subject Priority (Old) */}
-                <div className="flex items-center justify-between gap-2">
+                {/* Sort Toggle: Teaching Gap Fit (Default) | Lowest Load | Same Subject */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] text-stone-500 dark:text-slate-400">
-                    {suggestionSortMode === 'lowest_load'
+                    {suggestionSortMode === 'gap_fit'
+                      ? 'বর্তমান দিনের টিচিং গ্যাপ ও লোড বিশ্লেষণ অনুযায়ী সাজানো।'
+                      : suggestionSortMode === 'lowest_load'
                       ? 'সর্বনিম্ন মোট সাপ্তাহিক লোড অনুযায়ী সাজানো।'
                       : 'একই বিষয় ও বিভাগের শিক্ষকদের অগ্রাধিকার দিয়ে সাজানো।'}
                   </p>
                   <div className="inline-flex rounded-lg bg-stone-100 dark:bg-slate-800 p-0.5 shrink-0 text-[10px] font-bold">
                     <button
                       type="button"
+                      onClick={() => setSuggestionSortMode('gap_fit')}
+                      className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        suggestionSortMode === 'gap_fit'
+                          ? 'bg-[#145343] text-white'
+                          : 'text-stone-600 dark:text-slate-300'
+                      }`}
+                    >
+                      টিচিং গ্যাপ
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setSuggestionSortMode('lowest_load')}
-                      className={`px-2 py-1 rounded-md transition-colors ${
+                      className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
                         suggestionSortMode === 'lowest_load'
                           ? 'bg-[#145343] text-white'
                           : 'text-stone-600 dark:text-slate-300'
@@ -1471,7 +1651,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setSuggestionSortMode('subject_first')}
-                      className={`px-2 py-1 rounded-md transition-colors ${
+                      className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
                         suggestionSortMode === 'subject_first'
                           ? 'bg-[#145343] text-white'
                           : 'text-stone-600 dark:text-slate-300'
@@ -1494,7 +1674,11 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
                       <span>উপলব্ধ ফ্রি শিক্ষক ({focusedSlotEvaluation.freeCandidates.length} জন)</span>
                       <span className="text-[10px] font-normal text-stone-500">
-                        {suggestionSortMode === 'lowest_load' ? 'Lowest Load Ranked' : 'Subject + Load Ranked'}
+                        {suggestionSortMode === 'gap_fit'
+                          ? 'Teaching Gap Ranked'
+                          : suggestionSortMode === 'lowest_load'
+                          ? 'Lowest Load Ranked'
+                          : 'Subject + Load Ranked'}
                       </span>
                     </div>
 
@@ -1503,12 +1687,13 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                         এই পিরিয়ডে কোনো যোগ্য ফ্রি শিক্ষক অবসর নেই। নিচের ব্যস্ত/মুক্ত শিক্ষকদের তালিকা দেখুন।
                       </div>
                     ) : (
-                      <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                      <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
                         {focusedSlotEvaluation.freeCandidates.map(candidate => {
                           const isCurrentlyAssigned =
                             focusedSlot.savedLog?.proxyTeacherId === candidate.teacher.id;
                           const hasWarning = candidate.limitEval.requiresOverride;
                           const isNear = candidate.limitEval.isNearLimit && !hasWarning;
+                          const gap = candidate.gapAnalysis;
 
                           return (
                             <div
@@ -1516,43 +1701,87 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                               className={`p-3 rounded-xl border transition-colors ${
                                 isCurrentlyAssigned
                                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700'
-                                  : candidate.isRecommendedLowestLoad
-                                  ? 'bg-[#eef5f2]/60 dark:bg-emerald-950/20 border-[#bfd5cc] dark:border-emerald-800/80'
+                                  : candidate.isRecommendedGapFit || candidate.isRecommendedLowestLoad
+                                  ? 'bg-[#eef5f2]/65 dark:bg-emerald-950/25 border-[#bfd5cc] dark:border-emerald-800/80'
                                   : 'bg-[#f7f5f0]/60 dark:bg-slate-800/50 border-stone-200 dark:border-slate-700'
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0 space-y-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-xs font-bold text-stone-900 dark:text-white truncate">
+                                <div className="min-w-0 space-y-1.5 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                    <span className="font-bold text-stone-900 dark:text-white truncate">
                                       {candidate.teacher.name}
                                     </span>
-                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 text-stone-700 dark:text-slate-200">
+                                    <span className="text-[10px] font-mono text-stone-500 dark:text-slate-400">
                                       {candidate.teacher.initials}
                                     </span>
-                                    {candidate.isRecommendedLowestLoad && (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">
-                                        <Award className="w-3 h-3" />
-                                        Recommended / Lowest Load
+                                    {candidate.isRecommendedGapFit && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#145343] dark:text-emerald-300">
+                                        · <Award className="w-3 h-3" /> Best Gap Fit
+                                      </span>
+                                    )}
+                                    {!candidate.isRecommendedGapFit && candidate.isRecommendedLowestLoad && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                        · <Award className="w-3 h-3" /> Lowest Load
                                       </span>
                                     )}
                                   </div>
 
-                                  {/* Required inline label format: Free | Load: 16/24 | Proxy: 1 */}
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                    <span className="font-mono font-semibold text-[#145343] dark:text-emerald-300">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                    <span className="font-mono tabular-nums font-semibold text-[#145343] dark:text-emerald-300">
                                       {candidate.inlineLabel}
                                     </span>
                                     {candidate.isSameSubject && (
-                                      <span className="px-1.5 py-0.5 rounded bg-[#eef5f2] dark:bg-emerald-950 text-[#145343] dark:text-emerald-200 text-[10px] font-bold">
-                                        ★ একই বিষয়
+                                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                        · ★ একই বিষয়
                                       </span>
                                     )}
                                     {!candidate.isSameSubject && candidate.isSameDepartment && (
-                                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 text-[10px] font-semibold">
-                                        একই বিভাগ
+                                      <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                        · একই বিভাগ
                                       </span>
                                     )}
+                                  </div>
+
+                                  {/* Gap Context Summary */}
+                                  <div className="text-[11px] text-stone-700 dark:text-slate-300 leading-snug">
+                                    <span
+                                      className={`font-semibold ${
+                                        gap.gapCategory === 'optimal_midday_gap'
+                                          ? 'text-emerald-700 dark:text-emerald-300'
+                                          : gap.gapCategory === 'open_session_gap'
+                                          ? 'text-[#145343] dark:text-emerald-400'
+                                          : gap.gapCategory === 'tight_bridge_gap'
+                                          ? 'text-amber-700 dark:text-amber-300'
+                                          : 'text-stone-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {gap.gapCategoryLabel}:
+                                    </span>{' '}
+                                    <span>{gap.gapSummaryLabel}</span>
+                                  </div>
+
+                                  {/* Mini Day Schedule & Teaching Gap Strip */}
+                                  <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                    {gap.timeline.map(tp => (
+                                      <span
+                                        key={tp.periodIndex}
+                                        title={`${tp.label}${tp.startTime ? ` (${tp.startTime})` : ''}: ${tp.detail || ''}`}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums transition-colors ${
+                                          tp.state === 'target_gap'
+                                            ? 'bg-[#145343] dark:bg-emerald-500 text-white dark:text-slate-950 font-bold ring-1 ring-emerald-400/60'
+                                            : tp.state === 'free_gap'
+                                            ? 'border border-dashed border-emerald-500/50 text-[#145343] dark:text-emerald-300'
+                                            : tp.state === 'break'
+                                            ? 'text-amber-700/70 dark:text-amber-400/70'
+                                            : tp.state === 'busy_proxy'
+                                            ? 'bg-amber-100/80 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200'
+                                            : 'bg-stone-200/85 dark:bg-slate-800 text-stone-600 dark:text-slate-400'
+                                        }`}
+                                      >
+                                        {tp.shortLabel}
+                                      </span>
+                                    ))}
                                   </div>
 
                                   {hasWarning && (
@@ -1572,7 +1801,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                                   type="button"
                                   disabled={isSaving || isCurrentlyAssigned}
                                   onClick={() => void handleAssignCandidate(focusedSlot, candidate)}
-                                  className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-colors ${
+                                  className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition-colors ${
                                     isCurrentlyAssigned
                                       ? 'bg-emerald-600 text-white cursor-default'
                                       : hasWarning
@@ -1642,10 +1871,438 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       )}
 
       {/* =================================================================== */}
+      {/* TAB 1B: DAY & PERIOD TEACHING GAP AUTO-SUGGEST FINDER               */}
+      {/* =================================================================== */}
+      {activeSubTab === 'gap_finder' && (
+        <div className="space-y-4">
+          {/* Period & Day Control Header */}
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 sm:p-5 shadow-2xs space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-[#145343] dark:text-emerald-400" />
+                  <span>দিন ও পিরিয়ড-ভিত্তিক টিচিং গ্যাপ অটো-সাজেস্ট</span>
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                  নির্দিষ্ট তারিখ, বার এবং পিরিয়ডে শিক্ষকদের চলমান টিচিং গ্যাপ বিশ্লেষণ করে সবচেয়ে উপযুক্ত বদলি শিক্ষকদের স্বয়ংক্রিয় তালিকা।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 bg-[#f7f5f0] dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-slate-700">
+                  <Calendar className="w-4 h-4 text-[#145343] dark:text-emerald-400" />
+                  <span className="text-xs font-bold text-stone-700 dark:text-slate-200">তারিখ:</span>
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={e => e.target.value && setSelectedDate(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-stone-900 dark:text-white focus:outline-none font-mono tabular-nums"
+                  />
+                </label>
+
+                <span className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+                  {BENGALI_DAY_NAMES[selectedDay] || selectedDay} ({selectedDay})
+                  {!isWorkingDay ? ' · সাপ্তাহিক ছুটি' : ''}
+                </span>
+              </div>
+            </div>
+
+            {/* Quick Weekday Strip */}
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+              <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400 mr-1 shrink-0">দিন:</span>
+              {settings.workingDays.map(day => {
+                const active = selectedDay === day;
+                const shortBn = BENGALI_DAY_NAMES[day]?.replace('বার', '') || day.slice(0, 3);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => setSelectedDate(getDateForWeekdayInWeek(selectedDate, day))}
+                    className={`min-h-[34px] px-3 py-1 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#145343] text-white'
+                        : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {shortBn}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Period Selector Strip */}
+            <div className="pt-3 border-t border-stone-100 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-bold text-stone-700 dark:text-slate-200">
+                  লক্ষ্য পিরিয়ড নির্বাচন করুন ({gapFinderReport.periodLabel} · {gapFinderReport.periodTime})
+                </span>
+                <span className="text-[11px] text-stone-500 dark:text-slate-400 font-mono tabular-nums">
+                  মোট {nonBreakPeriods.length}টি ক্লাস পিরিয়ড
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                {nonBreakPeriods.map(p => {
+                  const isActive = gapFinderPeriodIndex === p.periodIndex;
+                  const meta = periodGapCountsMap.get(p.periodIndex) || { free: 0, optimalGap: 0 };
+                  const isLiveNow =
+                    selectedDate === todayStr &&
+                    livePeriodSnapshot.currentWindow?.period.periodIndex === p.periodIndex;
+
+                  return (
+                    <button
+                      key={p.periodIndex}
+                      type="button"
+                      onClick={() => setGapFinderPeriodIndex(p.periodIndex)}
+                      className={`p-2.5 rounded-xl border text-left transition-colors ${
+                        isActive
+                          ? 'bg-[#145343] border-[#145343] text-white shadow-xs'
+                          : 'bg-[#f7f5f0]/80 dark:bg-slate-800/60 border-stone-200 dark:border-slate-700 text-stone-800 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold truncate">{p.label}</span>
+                        {isLiveNow && (
+                          <span
+                            className={`text-[10px] font-semibold whitespace-nowrap ${
+                              isActive ? 'text-amber-200' : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            চলমান
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-[10px] font-mono tabular-nums mt-0.5 ${
+                          isActive ? 'text-emerald-100' : 'text-stone-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {p.startTime}–{p.endTime}
+                      </div>
+                      <div
+                        className={`text-[11px] font-mono tabular-nums font-bold mt-1 ${
+                          isActive ? 'text-white' : 'text-[#145343] dark:text-emerald-400'
+                        }`}
+                      >
+                        {meta.free} ফ্রি · {meta.optimalGap} গ্যাপ
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Subject & Gap Category Filters */}
+            <div className="pt-3 border-t border-stone-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={gapFinderSubjectId}
+                  onChange={e => setGapFinderSubjectId(e.target.value)}
+                  className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border border-stone-200 dark:border-slate-700 bg-[#f7f5f0] dark:bg-slate-800 text-stone-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                >
+                  <option value="">বিষয় ফিল্টার: যেকোনো বিষয় (শুধু গ্যাপ ও লোড অনুযায়ী)</option>
+                  {subjects.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.code})
+                    </option>
+                  ))}
+                </select>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={gapFinderSearch}
+                    onChange={e => setGapFinderSearch(e.target.value)}
+                    placeholder="শিক্ষক বা বিষয় খুঁজুন..."
+                    className="min-h-[38px] pl-8 pr-3 py-1.5 text-xs rounded-xl border border-stone-200 dark:border-slate-700 bg-[#f7f5f0] dark:bg-slate-800 text-stone-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 bg-stone-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto scrollbar-none">
+                {(
+                  [
+                    { id: 'all', label: `সকল (${gapFinderReport.counts.totalFree})` },
+                    { id: 'optimal_midday_gap', label: `মিড-ডে গ্যাপ (${gapFinderReport.counts.optimalMiddayGap})` },
+                    { id: 'open_session_gap', label: `আগে/পরে ফ্রি (${gapFinderReport.counts.openSessionGap})` },
+                    { id: 'tight_bridge_gap', label: `সংযুক্ত গ্যাপ (${gapFinderReport.counts.tightBridgeGap})` },
+                    { id: 'no_scheduled_classes', label: `ক্লাসহীন দিন (${gapFinderReport.counts.offDayFree})` },
+                  ] as const
+                ).map(btn => (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    onClick={() => setGapFinderCategoryFilter(btn.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors ${
+                      gapFinderCategoryFilter === btn.id
+                        ? 'bg-[#145343] text-white'
+                        : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 4 Analytical KPI Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
+              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">মোট ফ্রি ও যোগ্য শিক্ষক</div>
+              <div className="text-xl font-bold text-stone-900 dark:text-white font-mono tabular-nums mt-0.5">
+                {gapFinderReport.counts.totalFree}
+              </div>
+            </div>
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
+              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">সর্বোত্তম মিড-ডে গ্যাপ</div>
+              <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
+                {gapFinderReport.counts.optimalMiddayGap}
+              </div>
+            </div>
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
+              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">সেশনের আগে/পরে ফ্রি</div>
+              <div className="text-xl font-bold text-[#145343] dark:text-emerald-300 font-mono tabular-nums mt-0.5">
+                {gapFinderReport.counts.openSessionGap}
+              </div>
+            </div>
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-3.5 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
+              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">সংযুক্ত গ্যাপ / ক্লাসহীন দিন</div>
+              <div className="text-xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums mt-0.5">
+                {gapFinderReport.counts.tightBridgeGap + gapFinderReport.counts.offDayFree}
+              </div>
+            </div>
+          </div>
+
+          {/* Unassigned Absent-Class Alert for Selected Period */}
+          {gapFinderUnassignedSlots.length > 0 && (
+            <div className="bg-[#eef5f2]/90 dark:bg-emerald-950/35 border border-[#bfd5cc] dark:border-emerald-800/70 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-bold text-[#145343] dark:text-emerald-300">
+                  {gapFinderReport.periodLabel}-এ {gapFinderUnassignedSlots.length}টি অনুপস্থিত শিক্ষকের ক্লাস প্রক্সির জন্য খালি আছে:
+                </div>
+                <div className="text-stone-700 dark:text-slate-300">
+                  {gapFinderUnassignedSlots
+                    .map(s => `${s.className} (${s.sectionName}) · ${s.subjectName} — অনুপস্থিত: ${s.absentTeacherName}`)
+                    .join(' | ')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusedSlotKey(gapFinderUnassignedSlots[0].slotKey);
+                  setActiveSubTab('planner');
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#145343] text-white font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <span>প্ল্যানারে দেখুন</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Ranked Suggested Teachers Card */}
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-2xs">
+            <div className="p-4 border-b border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                  টিচিং গ্যাপ অনুযায়ী প্রস্তাবিত বদলি শিক্ষক ({filteredGapFinderCandidates.length} জন)
+                </h3>
+                <p className="text-[11px] text-stone-500 dark:text-slate-400">
+                  সবুজ চিহ্নিত পিরিয়ড হলো প্রস্তাবিত গ্যাপ, গাঢ় ঘর হলো নিয়মিত ক্লাস, ড্যাশ ঘর হলো অতিরিক্ত ফ্রি পিরিয়ড।
+                </p>
+              </div>
+              <div className="text-[11px] text-stone-500 dark:text-slate-400 font-mono tabular-nums">
+                {selectedDate} · {gapFinderReport.periodLabel}
+              </div>
+            </div>
+
+            {filteredGapFinderCandidates.length === 0 ? (
+              <div className="p-10 text-center text-stone-500 dark:text-slate-400 space-y-2">
+                <AlertCircle className="w-9 h-9 text-amber-500 mx-auto" />
+                <div className="text-sm font-bold text-stone-800 dark:text-slate-200">
+                  এই ফিল্টারে কোনো উপযুক্ত ফ্রি শিক্ষক পাওয়া যায়নি
+                </div>
+                <p className="text-xs max-w-md mx-auto">
+                  গ্যাপ ক্যাটাগরি "সকল" নির্বাচন করুন অথবা অন্য পিরিয়ড পরীক্ষা করে দেখুন।
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-100 dark:divide-slate-800">
+                {filteredGapFinderCandidates.map((candidate, idx) => {
+                  const gap = candidate.gapAnalysis;
+                  const hasWarning = candidate.limitEval.requiresOverride;
+                  const teacherSubjectsText = candidate.teacher.subjectIds
+                    .map(sId => subjectMap.get(sId)?.name)
+                    .filter(Boolean)
+                    .slice(0, 3)
+                    .join(', ');
+
+                  return (
+                    <div
+                      key={candidate.teacher.id}
+                      className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-stone-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                    >
+                      <div className="space-y-2 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <span className="font-mono tabular-nums text-xs font-bold text-stone-400 dark:text-slate-500">
+                            #{idx + 1}
+                          </span>
+                          <span className="text-sm font-bold text-stone-900 dark:text-white">
+                            {candidate.teacher.name}
+                          </span>
+                          <span className="text-xs font-mono text-stone-500 dark:text-slate-400">
+                            {candidate.teacher.initials} · {candidate.teacher.designation}
+                          </span>
+                          {candidate.isRecommendedGapFit && (
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#145343] dark:text-emerald-300">
+                              · <Award className="w-3.5 h-3.5" /> Best Gap Match
+                            </span>
+                          )}
+                          {candidate.isSameSubject && (
+                            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                              · ★ একই বিষয়
+                            </span>
+                          )}
+                          {!candidate.isSameSubject && candidate.isSameDepartment && (
+                            <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                              · একই বিভাগ
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-xs text-stone-700 dark:text-slate-300 leading-relaxed">
+                          <span
+                            className={`font-bold ${
+                              gap.gapCategory === 'optimal_midday_gap'
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : gap.gapCategory === 'open_session_gap'
+                                ? 'text-[#145343] dark:text-emerald-400'
+                                : gap.gapCategory === 'tight_bridge_gap'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-stone-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {gap.gapCategoryLabel}
+                          </span>
+                          <span className="mx-1.5 text-stone-300 dark:text-slate-600">·</span>
+                          <span>{gap.gapSummaryLabel}</span>
+                        </div>
+
+                        {/* Visual Period-by-Period Day Schedule & Gap Timeline */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {gap.timeline.map(tp => (
+                            <div
+                              key={tp.periodIndex}
+                              title={`${tp.label}${tp.startTime ? ` (${tp.startTime}–${tp.endTime})` : ''}: ${tp.detail || ''}`}
+                              className={`px-2 py-1 rounded-lg text-[11px] font-mono tabular-nums flex items-center gap-1 ${
+                                tp.state === 'target_gap'
+                                  ? 'bg-[#145343] dark:bg-emerald-500 text-white dark:text-slate-950 font-bold ring-2 ring-emerald-400/50'
+                                  : tp.state === 'free_gap'
+                                  ? 'border border-dashed border-emerald-500/55 text-[#145343] dark:text-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/20'
+                                  : tp.state === 'break'
+                                  ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-[10px]'
+                                  : tp.state === 'busy_proxy'
+                                  ? 'bg-amber-100/80 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border border-amber-300/60 dark:border-amber-800/60'
+                                  : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border border-stone-200/80 dark:border-slate-700'
+                              }`}
+                            >
+                              <span>{tp.shortLabel}</span>
+                              {tp.state === 'target_gap' && <span className="text-[10px]">★</span>}
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500 dark:text-slate-400 font-mono tabular-nums">
+                          <span>সাপ্তাহিক লোড: {candidate.workload.totalWeeklyLoad}/{candidate.workload.weeklyMax}</span>
+                          <span>·</span>
+                          <span>আজকের ক্লাস: {candidate.workload.totalDailyLoad}/{candidate.workload.dailyMax}</span>
+                          <span>·</span>
+                          <span>সপ্তাহে প্রক্সি: {candidate.workload.proxyWeeklyPeriods}</span>
+                          {teacherSubjectsText && (
+                            <>
+                              <span>·</span>
+                              <span className="font-sans text-stone-600 dark:text-slate-300">
+                                বিষয়: {teacherSubjectsText}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {hasWarning && (
+                          <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{candidate.limitEval.warnings[0]?.message}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleAssignFromGapFinder(candidate)}
+                          className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                            hasWarning
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                              : 'bg-[#145343] hover:bg-[#0f4034] text-white shadow-xs'
+                          }`}
+                        >
+                          {gapFinderUnassignedSlots.length > 0
+                            ? `${gapFinderUnassignedSlots[0].className}-এ বরাদ্দ করুন`
+                            : 'প্রক্সি হিসেবে বরাদ্দ করুন'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Collapsible Busy / Exempted Teachers Transparency Section */}
+            <div className="p-4 border-t border-stone-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowGapFinderBusy(v => !v)}
+                className="w-full flex items-center justify-between text-xs font-bold text-stone-600 dark:text-slate-300 py-1"
+              >
+                <span>অন্যান্য ব্যস্ত / অনুপস্থিত / প্রক্সি-মুক্ত শিক্ষক ({gapFinderReport.busyCandidates.length} জন)</span>
+                {showGapFinderBusy ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+
+              {showGapFinderBusy && (
+                <div className="mt-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {gapFinderReport.busyCandidates.map(busy => (
+                    <div
+                      key={busy.teacher.id}
+                      className="px-3 py-2 rounded-xl bg-stone-50/80 dark:bg-slate-800/50 border border-stone-200/80 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div className="min-w-0 truncate">
+                        <span className="font-semibold text-stone-800 dark:text-slate-200">
+                          {busy.teacher.name}
+                        </span>{' '}
+                        <span className="text-stone-400 font-mono tabular-nums">
+                          ({busy.workload.totalWeeklyLoad}/{busy.workload.weeklyMax})
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-stone-600 dark:text-slate-300 shrink-0">
+                        {busy.reason}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
       {/* TAB 2: TEACHER WORKLOAD OVERVIEW                                    */}
       {/* =================================================================== */}
       {activeSubTab === 'workload' && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden shadow-2xs">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-2xs">
           <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white">
@@ -1822,7 +2479,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       {activeSubTab === 'report' && (
         <div className="space-y-4">
           {/* Filters & Export Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 sm:p-5 shadow-2xs space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white flex items-center gap-2">
@@ -1994,25 +2651,25 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
 
           {/* 4 Report KPIs */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-stone-200 dark:border-slate-800">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-4 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
               <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">Total Proxy Classes</div>
               <div className="text-2xl font-bold text-stone-900 dark:text-white font-mono mt-1">
                 {reportKpis.totalProxy}
               </div>
             </div>
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-stone-200 dark:border-slate-800">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-4 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
               <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">Today&apos;s Proxy Classes</div>
               <div className="text-2xl font-bold text-[#145343] dark:text-emerald-400 font-mono mt-1">
                 {reportKpis.todayProxy}
               </div>
             </div>
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-stone-200 dark:border-slate-800">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-4 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
               <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">Most Active Proxy Teacher</div>
               <div className="text-sm font-bold text-[#145343] dark:text-emerald-400 mt-1.5 truncate">
                 {reportKpis.mostActiveName}
               </div>
             </div>
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-stone-200 dark:border-slate-800">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-4 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15">
               <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">Total Teachers Involved</div>
               <div className="text-2xl font-bold text-stone-900 dark:text-white font-mono mt-1">
                 {reportKpis.teachersInvolved}
@@ -2021,7 +2678,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
           </div>
 
           {/* Teacher-wise Proxy Summary Table */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden shadow-2xs">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-2xs">
             <div className="p-4 border-b border-stone-100 dark:border-slate-800">
               <h3 className="text-sm font-bold text-stone-900 dark:text-white">
                 শিক্ষক-ভিত্তিক প্রক্সি সারসংক্ষেপ (Teacher-wise Proxy Summary)
@@ -2072,7 +2729,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
           </div>
 
           {/* Date-wise Proxy Log Table */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden shadow-2xs">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden shadow-2xs">
             <div className="p-4 border-b border-stone-100 dark:border-slate-800 flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-stone-900 dark:text-white">
                 তারিখ-ভিত্তিক পূর্ণাঙ্গ প্রক্সি লগ ({filteredReportLogs.length}টি রেকর্ড)
@@ -2226,7 +2883,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       {/* =================================================================== */}
       {isManualModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 max-w-lg w-full shadow-2xl overflow-hidden">
+          <div className="bg-white/95 dark:bg-[#0c1420]/95 backdrop-blur-xl rounded-2xl border border-stone-200/85 dark:border-emerald-500/20 max-w-lg w-full shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-stone-100 dark:border-slate-800 flex items-center justify-between">
               <h3 className="text-sm font-bold text-stone-900 dark:text-white">
                 ম্যানুয়াল প্রক্সি ক্লাস যোগ করুন ({selectedDate})
@@ -2377,7 +3034,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       {/* =================================================================== */}
       {pendingOverride && (
         <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-300 dark:border-amber-800 max-w-lg w-full shadow-2xl overflow-hidden">
+          <div className="bg-white/95 dark:bg-[#0c1420]/95 backdrop-blur-xl rounded-2xl border border-amber-300 dark:border-amber-800 max-w-lg w-full shadow-2xl overflow-hidden">
             <div className="px-5 py-4 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800 flex items-center gap-2.5">
               <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
               <h3 className="text-sm font-bold text-amber-950 dark:text-amber-100">
@@ -2430,7 +3087,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       {/* =================================================================== */}
       {pendingDeleteLog && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900 max-w-md w-full shadow-2xl p-5 space-y-4">
+          <div className="bg-white/95 dark:bg-[#0c1420]/95 backdrop-blur-xl rounded-2xl border border-rose-200 dark:border-rose-900 max-w-md w-full shadow-2xl p-5 space-y-4">
             <div className="flex items-center gap-2.5 text-rose-700 dark:text-rose-300">
               <Trash2 className="w-5 h-5 shrink-0" />
               <h3 className="text-sm font-bold">প্রক্সি লগ মুছে ফেলতে চান?</h3>

@@ -362,7 +362,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
   return (
     <div className="space-y-6">
       {/* Final Routine Verification Dashboard */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-5">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div
@@ -712,7 +712,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
 
       {/* Tab 2: Unassigned Classes Breakdown */}
       {auditTab === 'unassigned' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -796,7 +796,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
 
       {/* Tab 1: Teacher Quota vs Scheduled Load Table */}
       {auditTab === 'quota' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -942,7 +942,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
       {auditTab === 'conflicts' && (
         <div className="space-y-4">
           {conflicts.length > 0 && (
-            <div className="flex items-center justify-between gap-2 flex-wrap bg-white dark:bg-slate-900 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2 flex-wrap bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md px-4 py-3 rounded-xl border border-stone-200/85 dark:border-emerald-500/15">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
@@ -1089,7 +1089,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
           )}
 
           {filteredConflicts.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-12 text-center">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-12 text-center">
               <ShieldCheck className="w-11 h-11 text-emerald-600 mx-auto mb-3" />
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Zero Conflicts Found
@@ -1103,7 +1103,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
               {filteredConflicts.map(conf => (
                 <div
                   key={conf.id}
-                  className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4"
+                  className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md p-5 rounded-xl border border-stone-200/85 dark:border-emerald-500/15 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -1165,7 +1165,7 @@ export const ComplianceAuditPanel: React.FC<ComplianceAuditPanelProps> = React.m
 
       {/* Tab 3: Section Capacity Audit */}
       {auditTab === 'capacity' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               শ্রেণি ও সেকশনভিত্তিক সাপ্তাহিক পিরিয়ড ধারণক্ষমতা (Section Slot Capacity)

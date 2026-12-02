@@ -342,7 +342,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
     <div className={isMobileView ? 'space-y-3.5' : 'space-y-5'}>
       {isMobileView ? (
         /* Compact Mobile Unified Class + Section & Action Header */
-        <div className="no-print bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-3.5 space-y-3">
+        <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 space-y-3">
           {/* Class Horizontal Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
             {classes.map(c => {
@@ -665,7 +665,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
       ) : (
         <>
           {/* Class Navigation Strip */}
-          <div className="no-print bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-3">
             <div className="flex items-center justify-between gap-4 mb-2">
               <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Select Class (Play, Nursery, KG, Classes 1 — 10)
@@ -710,7 +710,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           </div>
 
           {/* Section Header & Actions */}
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               {/* Section / Shift Selector */}
               <div className="flex items-center gap-2 flex-wrap">
@@ -1149,7 +1149,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
             );
           })()}
 
-          <div className="no-print flex items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl border border-stone-200 dark:border-slate-800 px-3 py-2">
+          <div className="no-print flex items-center justify-between gap-2 bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 px-3 py-2">
             <span className="text-xs font-semibold text-stone-600 dark:text-slate-300">
               ভিউ ধরন
             </span>
@@ -1191,7 +1191,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           onTouchEnd={handleTouchEnd}
         >
           {/* Day Stepper Header */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-2.5 space-y-2">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -1248,7 +1248,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           </div>
 
           {/* Vertical Agenda Timeline */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
             {allDisplayPeriods.map(period => {
               const isBreak = period.isBreak || period.isLocked;
               const isDismissed = selectedClass
@@ -1412,7 +1412,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
         </div>
       ) : (
       /* Desktop Weekly Timetable Grid */
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse table-fixed">
             <thead>
@@ -1643,7 +1643,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
       )}
 
       {/* Subject Quota & Teacher Assignment Summary */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Subject Allocation for {selectedClass?.name} · {selectedSection?.name}

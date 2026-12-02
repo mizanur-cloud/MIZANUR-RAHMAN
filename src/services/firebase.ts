@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
+  disableNetwork,
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -11,6 +13,32 @@ import firebaseConfig from '../../firebase-applet-config.json';
 export const SUPER_ADMIN_EMAIL = 'ratan.mizan@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
+// Downgrade Firestore's non-fatal transient offline notice to a warning so offline/flaky mobile
+// fallback does not surface as a fatal runtime error while preserving all real Firestore errors.
+function installFirestoreOfflineLogFilter(): void {
+  if (typeof globalThis === 'undefined') return;
+  const g = globalThis as typeof globalThis & { __idscFirestoreLogFilterInstalled?: boolean };
+  if (g.__idscFirestoreLogFilterInstalled) return;
+  g.__idscFirestoreLogFilterInstalled = true;
+
+  const originalError = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    const joined = args
+      .map(a => (typeof a === 'string' ? a : a instanceof Error ? a.message : ''))
+      .join(' ');
+    if (
+      joined.includes('@firebase/firestore') &&
+      joined.includes('Could not reach Cloud Firestore backend') &&
+      joined.includes('operate in offline mode')
+    ) {
+      console.warn(...args);
+      return;
+    }
+    originalError(...args);
+  };
+}
+installFirestoreOfflineLogFilter();
+
 const app = initializeApp(firebaseConfig);
 
 function createFirestoreInstance() {
@@ -18,7 +46,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
@@ -125,7 +153,7 @@ export function stripUndefined<T>(value: T): T {
   return value;
 }
 
-// Validate Firestore connectivity on startup
+// Validate Firestore connectivity on startup and sync browser online/offline transitions
 async function testConnection() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
@@ -138,4 +166,19 @@ async function testConnection() {
     }
   }
 }
+
+if (typeof window !== 'undefined') {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    void disableNetwork(db).catch(() => {});
+  }
+  window.addEventListener('offline', () => {
+    void disableNetwork(db).catch(() => {});
+  });
+  window.addEventListener('online', () => {
+    void enableNetwork(db)
+      .then(() => testConnection())
+      .catch(() => {});
+  });
+}
+
 void testConnection();

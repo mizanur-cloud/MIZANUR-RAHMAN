@@ -193,7 +193,7 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Super Admin Security Banner */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
+      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-[#145343] text-white flex items-center justify-center shrink-0">
@@ -275,7 +275,7 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
       {subTab === 'admins' ? (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           {/* Add New Admin Form */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 h-fit">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-4 h-fit">
             <div className="flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-[#145343] dark:text-emerald-400" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -373,7 +373,7 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
           </div>
 
           {/* Admin Directory & Live Controls */}
-          <div className="xl:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <div className="xl:col-span-2 bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -525,7 +525,7 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
         </div>
       ) : (
         /* Immutable Audit / Activity Log Section */
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">

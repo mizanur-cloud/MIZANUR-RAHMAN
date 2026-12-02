@@ -265,7 +265,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
     <div className={isMobileView ? 'space-y-3.5' : 'space-y-5'}>
       {isMobileView ? (
         /* Compact Mobile Teacher Selector + Workload + Collapsible Exports */
-        <div className="no-print bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-3.5 space-y-3">
+        <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 space-y-3">
           {/* Search & Dropdown */}
           <div className="space-y-2">
             <div className="relative">
@@ -429,7 +429,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
       ) : (
         <>
           {/* Teacher Selector Strip */}
-          <div className="no-print bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-3">
             <div className="flex items-center justify-between gap-4 mb-2">
               <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Select Faculty Member (সকল শিক্ষক তালিকা)
@@ -468,7 +468,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           </div>
 
           {/* Controls, Quick Share & Exports */}
-          <div className="no-print bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+          <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-3 flex-1 max-w-xl">
                 <div className="relative flex-1">
@@ -600,7 +600,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
 
           {/* Selected Teacher Profile & Workload Strip */}
           {selectedTeacher && (
-            <div className="bg-white dark:bg-[#141a20] rounded-xl border border-stone-200 dark:border-slate-800 p-4">
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-xl bg-[#eef5f2] dark:bg-emerald-950 text-[#145343] dark:text-emerald-300 font-bold flex items-center justify-center text-sm border border-[#bfd5cc] dark:border-emerald-800 shrink-0">
@@ -753,7 +753,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
             );
           })()}
 
-          <div className="no-print flex items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl border border-stone-200 dark:border-slate-800 px-3 py-2">
+          <div className="no-print flex items-center justify-between gap-2 bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 px-3 py-2">
             <span className="text-xs font-semibold text-stone-600 dark:text-slate-300">
               শিডিউল ভিউ
             </span>
@@ -795,7 +795,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           onTouchEnd={handleTouchEnd}
         >
           {/* Day Stepper Header */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-2.5 space-y-2">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -850,7 +850,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
             {allDisplayPeriods.map(period => {
               const isBreak = period.isBreak || period.isLocked;
               const isLivePeriod =
@@ -983,7 +983,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           </div>
         </div>
       ) : viewMode === 'table' ? (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1100,7 +1100,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse table-fixed">
               <thead>
