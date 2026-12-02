@@ -40,10 +40,32 @@ import {
   db,
   emailToDocId,
   handleFirestoreError,
+  isFirestoreUnavailableError,
   OperationType,
   stripUndefined,
   SUPER_ADMIN_EMAIL,
 } from './firebase';
+
+function handleSnapshotError(
+  error: unknown,
+  operationType: OperationType,
+  path: string,
+  onSyncError?: (msg: string) => void,
+  syncErrorMessage?: string
+): void {
+  if (isFirestoreUnavailableError(error)) {
+    console.warn(`Firestore listener temporarily offline for ${path}; using cached data.`);
+    return;
+  }
+  if (syncErrorMessage) {
+    onSyncError?.(syncErrorMessage);
+  }
+  try {
+    handleFirestoreError(error, operationType, path);
+  } catch {
+    // Logged structured FirestoreErrorInfo
+  }
+}
 
 export interface PublishedRoutineMetadata {
   classes: SchoolClass[];
@@ -98,13 +120,13 @@ export function subscribePublishedRoutine(
       onMetadata(snap.exists() ? (snap.data() as PublishedRoutineMetadata) : null);
     },
     err => {
-      console.error('Metadata snapshot error:', err);
-      onSyncError?.('প্রকাশিত রুটিন মেটাডেটা সিঙ্ক করতে সমস্যা হয়েছে।');
-      try {
-        handleFirestoreError(err, OperationType.GET, metaPath);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(
+        err,
+        OperationType.GET,
+        metaPath,
+        onSyncError,
+        'প্রকাশিত রুটিন মেটাডেটা সিঙ্ক করতে সমস্যা হয়েছে।'
+      );
     }
   );
 
@@ -114,13 +136,13 @@ export function subscribePublishedRoutine(
       onSchedule(snap.exists() ? (snap.data() as PublishedRoutineSchedule) : null);
     },
     err => {
-      console.error('Schedule snapshot error:', err);
-      onSyncError?.('প্রকাশিত রুটিন সিডিউল সিঙ্ক করতে সমস্যা হয়েছে।');
-      try {
-        handleFirestoreError(err, OperationType.GET, schedPath);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(
+        err,
+        OperationType.GET,
+        schedPath,
+        onSyncError,
+        'প্রকাশিত রুটিন সিডিউল সিঙ্ক করতে সমস্যা হয়েছে।'
+      );
     }
   );
 
@@ -147,11 +169,7 @@ export function subscribeStaffContacts(
       }
     },
     err => {
-      try {
-        handleFirestoreError(err, OperationType.GET, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(err, OperationType.GET, path);
     }
   );
 }
@@ -272,11 +290,7 @@ export function subscribeMyAdminRecord(
       }
     },
     err => {
-      try {
-        handleFirestoreError(err, OperationType.GET, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(err, OperationType.GET, path);
     }
   );
 }
@@ -314,11 +328,7 @@ export function subscribeAllAdmins(
       onAdmins(list);
     },
     err => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(err, OperationType.LIST, path);
     }
   );
 }
@@ -340,11 +350,7 @@ export function subscribeAuditLogs(
       onLogs(list);
     },
     err => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(err, OperationType.LIST, path);
     }
   );
 }
@@ -496,11 +502,7 @@ export function subscribeProxyLogs(
       onLogs(list);
     },
     err => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(err, OperationType.LIST, path);
     }
   );
 }
@@ -655,11 +657,7 @@ export function subscribeDailyAbsences(
       onAbsences(nextMap);
     },
     err => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(err, OperationType.LIST, path);
     }
   );
 }
@@ -751,13 +749,13 @@ export function subscribeAnnualPlans(
       onPlans(list);
     },
     err => {
-      console.error('Annual plans snapshot error:', err);
-      onSyncError?.('বার্ষিক সিলেবাস ও লেসন প্ল্যান সিঙ্ক করতে সমস্যা হয়েছে।');
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(
+        err,
+        OperationType.LIST,
+        path,
+        onSyncError,
+        'বার্ষিক সিলেবাস ও লেসন প্ল্যান সিঙ্ক করতে সমস্যা হয়েছে।'
+      );
     }
   );
 }
@@ -958,13 +956,13 @@ export function subscribeLessonPlans(
       onPlans(list);
     },
     err => {
-      console.error('Lesson plans snapshot error:', err);
-      onSyncError?.('বার্ষিক লেসন প্ল্যান সিঙ্ক করতে সমস্যা হয়েছে।');
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch {
-        // Logged structured FirestoreErrorInfo
-      }
+      handleSnapshotError(
+        err,
+        OperationType.LIST,
+        path,
+        onSyncError,
+        'বার্ষিক লেসন প্ল্যান সিঙ্ক করতে সমস্যা হয়েছে।'
+      );
     }
   );
 }

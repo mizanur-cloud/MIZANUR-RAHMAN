@@ -1,16 +1,49 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const SUPER_ADMIN_EMAIL = 'ratan.mizan@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreInstance() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export function isFirestoreUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+  const msg = 'message' in error ? String((error as { message?: unknown }).message || '') : '';
+  return (
+    code === 'unavailable' ||
+    code.endsWith('/unavailable') ||
+    msg.includes('client is offline') ||
+    msg.includes('Could not reach Cloud Firestore backend')
+  );
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -94,11 +127,14 @@ export function stripUndefined<T>(value: T): T {
 
 // Validate Firestore connectivity on startup
 async function testConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration (client appears offline).');
+    if (isFirestoreUnavailableError(error)) {
+      console.warn('Firestore backend temporarily unreachable; operating with local cache until reconnected.');
     }
   }
 }
