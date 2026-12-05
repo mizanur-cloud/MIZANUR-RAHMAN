@@ -21,10 +21,12 @@ import {
   Monitor,
   Smartphone,
   BookOpen,
+  CalendarDays,
 } from 'lucide-react';
-import { AdminStatus, UserRole } from '../types';
+import { AdminStatus, ThemeMood, UserRole } from '../types';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
 import { useViewMode } from '../context/ViewModeContext';
+import { SCHOOL_LOGO_URL } from '../services/logoAsset';
 
 export type WorkspaceTab =
   | 'live'
@@ -32,6 +34,7 @@ export type WorkspaceTab =
   | 'teachers'
   | 'master'
   | 'annual-plan'
+  | 'academic-calendar'
   | 'proxy'
   | 'conflicts'
   | 'control-panel';
@@ -43,8 +46,8 @@ interface NavbarProps {
   warningCount: number;
   schoolName: string;
   academicYear: string;
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
+  themeMood: ThemeMood;
+  onChangeThemeMood: (mood: ThemeMood) => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -69,8 +72,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   warningCount,
   schoolName,
   academicYear,
-  theme,
-  onToggleTheme,
+  themeMood,
+  onChangeThemeMood,
   canUndo,
   canRedo,
   onUndo,
@@ -230,6 +233,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Annual Plan</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setActiveTab('academic-calendar')}
+              className={`h-full flex items-center gap-1.5 px-2.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'academic-calendar'
+                  ? 'border-[#145343] text-[#145343] dark:border-emerald-400 dark:text-emerald-400 font-bold'
+                  : 'border-transparent text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+              <span>Academic Calendar</span>
+            </button>
+
             {canEdit && (
               <button
                 type="button"
@@ -365,14 +381,59 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="p-2 rounded-lg border border-stone-200 dark:border-slate-700 bg-[#f7f5f0] dark:bg-slate-800/70 text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-slate-700 transition-colors"
+            {/* 3-Mood Theme Switcher: Night Mood, Icon Logo Mood, Classic Mood */}
+            <div
+              role="group"
+              aria-label="থিম মুড (Night / Icon Logo / Classic)"
+              className="flex items-center border border-stone-200 dark:border-slate-700 rounded-lg bg-[#f7f5f0] dark:bg-slate-800/70 p-0.5 shrink-0"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={() => onChangeThemeMood('night')}
+                title="Night Mood (প্রিমিয়াম নাইট থিম)"
+                aria-pressed={themeMood === 'night'}
+                className={`px-1.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                  themeMood === 'night'
+                    ? 'bg-[#0c1420] text-amber-300 shadow-2xs ring-1 ring-emerald-500/40'
+                    : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5 shrink-0" />
+                <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>Night</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeThemeMood('icon')}
+                title="Icon Logo Mood (আইকন লোগো থিম)"
+                aria-pressed={themeMood === 'icon'}
+                className={`px-1.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                  themeMood === 'icon'
+                    ? 'bg-white text-[#145343] shadow-2xs ring-1 ring-[#145343]/30'
+                    : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <img
+                  src={SCHOOL_LOGO_URL}
+                  alt=""
+                  className="w-3.5 h-3.5 rounded-xs object-contain shrink-0"
+                />
+                <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>Icon</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeThemeMood('classic')}
+                title="Classic Mood (ক্ল্যাসিক ডে-লাইট থিম)"
+                aria-pressed={themeMood === 'classic'}
+                className={`px-1.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                  themeMood === 'classic'
+                    ? 'bg-white text-slate-900 shadow-2xs ring-1 ring-slate-300'
+                    : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>Classic</span>
+              </button>
+            </div>
 
             {!isMobileView && canEdit && (
               <button
@@ -493,6 +554,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <BookOpen className="w-3 h-3" />
             <span>Annual Plan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('academic-calendar')}
+            className={`px-3 py-1.5 text-xs rounded-lg whitespace-nowrap flex items-center gap-1 ${
+              activeTab === 'academic-calendar'
+                ? 'bg-[#eef5f2] dark:bg-emerald-950 text-[#145343] dark:text-emerald-200 font-semibold'
+                : 'text-stone-600 dark:text-slate-300'
+            }`}
+          >
+            <CalendarDays className="w-3 h-3" />
+            <span>Academic Calendar</span>
           </button>
           {canEdit && (
             <button

@@ -1,5 +1,6 @@
 import { INITIAL_CLASSES, INITIAL_SETTINGS, INITIAL_SUBJECTS, INITIAL_TEACHERS, INITIAL_TIMETABLE_ENTRIES } from '../data/initialData';
-import { AnnualSubjectPlan, DailyAbsenceRecord, LessonPlanEntry, ProxyLogEntry, RoutineSnapshot, SchoolClass, SchoolSettings, Subject, Teacher, TimetableEntry } from '../types';
+import { AcademicCalendarDoc, AnnualSubjectPlan, DailyAbsenceRecord, LessonPlanEntry, ProxyLogEntry, RoutineSnapshot, SchoolClass, SchoolSettings, Subject, Teacher, TimetableEntry } from '../types';
+import { DEFAULT_OFF_DATES_2026 } from '../data/academicCalendar2026';
 import { syncTeacherAssignmentsToClasses } from './teacherSubjectSync';
 import { isPlayOrNursery } from './parallelSubjects';
 
@@ -13,6 +14,7 @@ const STORAGE_KEYS = {
   DAILY_ABSENCES: 'school_routine_daily_absences_v1',
   ANNUAL_PLANS: 'school_routine_annual_plans_v1',
   LESSON_PLANS: 'school_routine_lesson_plans_v1',
+  ACADEMIC_CALENDAR: 'school_routine_academic_calendar_v1',
   POLICY_V2: 'school_routine_policy_v2_migrated',
   POLICY_V3: 'school_routine_policy_v3_migrated',
   POLICY_V4: 'school_routine_policy_v4_migrated',
@@ -462,6 +464,50 @@ export function loadStoredLessonPlans(): LessonPlanEntry[] {
 export function saveStoredLessonPlans(plans: LessonPlanEntry[]): void {
   try {
     localStorage.setItem(STORAGE_KEYS.LESSON_PLANS, JSON.stringify(plans));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function createDefaultAcademicCalendar(academicYear = '2026'): AcademicCalendarDoc {
+  return {
+    id: academicYear,
+    academicYear,
+    institutionTitle: 'Icon Dreams School & College, Rangpur',
+    offDates: [...DEFAULT_OFF_DATES_2026],
+    customOverrides: {},
+    updatedAt: '',
+    updatedByUid: '',
+    updatedByName: '',
+  };
+}
+
+export function loadStoredAcademicCalendar(academicYear = '2026'): AcademicCalendarDoc {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ACADEMIC_CALENDAR);
+    if (!raw) return createDefaultAcademicCalendar(academicYear);
+    const parsed = JSON.parse(raw) as Partial<AcademicCalendarDoc>;
+    if (!parsed || !Array.isArray(parsed.offDates)) {
+      return createDefaultAcademicCalendar(academicYear);
+    }
+    return {
+      id: parsed.id || academicYear,
+      academicYear: parsed.academicYear || academicYear,
+      institutionTitle: parsed.institutionTitle || 'Icon Dreams School & College, Rangpur',
+      offDates: Array.from(new Set(parsed.offDates.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort(),
+      customOverrides: parsed.customOverrides && typeof parsed.customOverrides === 'object' ? parsed.customOverrides : {},
+      updatedAt: parsed.updatedAt ?? '',
+      updatedByUid: parsed.updatedByUid || '',
+      updatedByName: parsed.updatedByName || '',
+    };
+  } catch {
+    return createDefaultAcademicCalendar(academicYear);
+  }
+}
+
+export function saveStoredAcademicCalendar(calendar: AcademicCalendarDoc): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ACADEMIC_CALENDAR, JSON.stringify(calendar));
   } catch {
     // Ignore storage quota errors
   }

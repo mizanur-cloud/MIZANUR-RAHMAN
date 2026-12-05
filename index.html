@@ -38,8 +38,16 @@
     <script>
       (function() {
         try {
-          var t = localStorage.getItem('idsc_theme');
-          if (t === 'dark') document.documentElement.classList.add('dark');
+          var mood = localStorage.getItem('idsc_theme_mood');
+          if (mood !== 'night' && mood !== 'icon' && mood !== 'classic') {
+            mood = localStorage.getItem('idsc_theme') === 'dark' ? 'night' : 'icon';
+          }
+          document.documentElement.dataset.themeMood = mood;
+          if (mood === 'night') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
         } catch (e) {}
       })();
     </script>

@@ -14,6 +14,8 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import {
+  AcademicCalendarDayOverride,
+  AcademicCalendarDoc,
   AdminAccount,
   AdminStatus,
   AnnualSubjectPlan,
@@ -1081,4 +1083,102 @@ export async function bulkImportLessonPlansToCloud(params: {
     actorRole,
   });
 }
+
+function sanitizeCalendarOverrides(
+  overrides: Record<string, AcademicCalendarDayOverride> | undefined
+): Record<string, AcademicCalendarDayOverride> {
+  if (!overrides || typeof overrides !== 'object') return {};
+  const result: Record<string, AcademicCalendarDayOverride> = {};
+  const entries = Object.entries(overrides).slice(0, 370);
+  for (const [dateKey, ov] of entries) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !ov || typeof ov !== 'object') continue;
+    result[dateKey] = stripUndefined({
+      ...(ov.color ? { color: ov.color } : {}),
+      ...(ov.label !== undefined ? { label: String(ov.label).slice(0, 180) } : {}),
+      ...(ov.secondaryColor ? { secondaryColor: ov.secondaryColor } : {}),
+      ...(ov.secondaryLabel !== undefined ? { secondaryLabel: String(ov.secondaryLabel).slice(0, 180) } : {}),
+      ...(typeof ov.dateCellRed === 'boolean' ? { dateCellRed: ov.dateCellRed } : {}),
+    });
+  }
+  return result;
+}
+
+export function subscribeAcademicCalendar(
+  academicYear: string,
+  onCalendar: (calendar: AcademicCalendarDoc | null) => void,
+  onSyncError?: (msg: string) => void
+): Unsubscribe {
+  const cleanYearId = (academicYear || '2026').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || '2026';
+  const path = `academic_calendars/${cleanYearId}`;
+  return onSnapshot(
+    doc(db, 'academic_calendars', cleanYearId),
+    snap => {
+      if (snap.exists()) {
+        onCalendar(snap.data() as AcademicCalendarDoc);
+      } else {
+        onCalendar(null);
+      }
+    },
+    err => {
+      handleSnapshotError(
+        err,
+        OperationType.GET,
+        path,
+        onSyncError,
+        'একাডেমিক ক্যালেন্ডার সিঙ্ক করতে সমস্যা হয়েছে।'
+      );
+    }
+  );
+}
+
+export async function saveAcademicCalendarToCloud(params: {
+  calendar: AcademicCalendarDoc;
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+  summary: string;
+}): Promise<void> {
+  const { calendar, actorUid, actorEmail, actorName, actorRole, summary } = params;
+  const cleanId = (calendar.id || calendar.academicYear || '2026').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || '2026';
+  const cleanUid = (actorUid || auth.currentUser?.uid || 'admin').slice(0, 128);
+  const cleanName = (actorName.trim() || 'Admin').slice(0, 100);
+  const path = `academic_calendars/${cleanId}`;
+
+  const cleanOffDates = Array.from(
+    new Set(
+      (calendar.offDates || []).filter(
+        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
+      )
+    )
+  )
+    .sort()
+    .slice(0, 370);
+
+  const payload = {
+    id: cleanId,
+    academicYear: (calendar.academicYear || cleanId).trim().slice(0, 40),
+    institutionTitle: (calendar.institutionTitle || 'Icon Dreams School & College, Rangpur').trim().slice(0, 160),
+    offDates: cleanOffDates,
+    customOverrides: sanitizeCalendarOverrides(calendar.customOverrides),
+    updatedAt: serverTimestamp(),
+    updatedByUid: cleanUid,
+    updatedByName: cleanName,
+  };
+
+  try {
+    await setDoc(doc(db, 'academic_calendars', cleanId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+
+  await recordAuditLog({
+    action: 'academic_calendar_update',
+    targetSummary: summary,
+    actorEmail,
+    actorName,
+    actorRole,
+  });
+}
+
 

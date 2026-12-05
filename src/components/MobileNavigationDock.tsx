@@ -27,10 +27,14 @@ import {
   LogOut,
   Lock,
   ClipboardList,
+  CalendarDays,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { WorkspaceTab } from './Navbar';
 import { useViewMode } from '../context/ViewModeContext';
-import { AdminStatus, UserRole } from '../types';
+import { AdminStatus, ThemeMood, UserRole } from '../types';
+import { SCHOOL_LOGO_URL } from '../services/logoAsset';
 
 interface MobileNavigationDockProps {
   activeTab: WorkspaceTab;
@@ -58,6 +62,8 @@ interface MobileNavigationDockProps {
   onOpenHelpAndInstall: () => void;
   onOpenLogin: () => void;
   onLogout: () => void;
+  themeMood: ThemeMood;
+  onChangeThemeMood: (mood: ThemeMood) => void;
 }
 
 export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
@@ -86,6 +92,8 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
   onOpenHelpAndInstall,
   onOpenLogin,
   onLogout,
+  themeMood,
+  onChangeThemeMood,
 }) => {
   const { setViewMode } = useViewMode();
   const [copiedLink, setCopiedLink] = useState(false);
@@ -223,12 +231,12 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
             type="button"
             onClick={() => setIsOpenMenu(!isOpenMenu)}
             className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-1 transition-colors ${
-              isOpenMenu || activeTab === 'annual-plan' || activeTab === 'conflicts' || activeTab === 'control-panel' || (canEdit && activeTab === 'master')
+              isOpenMenu || activeTab === 'annual-plan' || activeTab === 'academic-calendar' || activeTab === 'conflicts' || activeTab === 'control-panel' || (canEdit && activeTab === 'master')
                 ? 'text-[#145343] dark:text-emerald-400 font-bold'
                 : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
             }`}
           >
-            {(isOpenMenu || activeTab === 'annual-plan' || activeTab === 'conflicts' || activeTab === 'control-panel') && (
+            {(isOpenMenu || activeTab === 'annual-plan' || activeTab === 'academic-calendar' || activeTab === 'conflicts' || activeTab === 'control-panel') && (
               <span className="absolute top-0 w-7 h-0.5 rounded-full bg-[#145343] dark:bg-emerald-400" />
             )}
             <Menu className="w-[19px] h-[19px]" />
@@ -307,6 +315,57 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 </button>
               </div>
 
+              {/* 3-Mood Theme Selector */}
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                  থিম মুড (Theme Mood)
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onChangeThemeMood('night')}
+                    className={`min-h-[48px] px-2 py-2 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${
+                      themeMood === 'night'
+                        ? 'bg-[#09121e] border-emerald-400 text-amber-300 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <Moon className="w-4 h-4" />
+                    <span>Night Mood</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onChangeThemeMood('icon')}
+                    className={`min-h-[48px] px-2 py-2 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${
+                      themeMood === 'icon'
+                        ? 'bg-[#eef5f2] dark:bg-emerald-950/60 border-[#145343] text-[#145343] dark:text-emerald-300 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <img
+                      src={SCHOOL_LOGO_URL}
+                      alt=""
+                      className="w-4 h-4 rounded-xs object-contain"
+                    />
+                    <span>Icon Logo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onChangeThemeMood('classic')}
+                    className={`min-h-[48px] px-2 py-2 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${
+                      themeMood === 'classic'
+                        ? 'bg-slate-100 border-slate-500 text-slate-900 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <Sun className="w-4 h-4 text-amber-500" />
+                    <span>Classic</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Navigation Destinations */}
               <div className="space-y-1.5">
                 <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
@@ -343,6 +402,22 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                   >
                     <ClipboardList className="w-4 h-4 shrink-0" />
                     <span className="truncate">বার্ষিক সিলেবাস ও প্ল্যান</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('academic-calendar');
+                      setIsOpenMenu(false);
+                    }}
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 text-left transition-colors ${
+                      activeTab === 'academic-calendar'
+                        ? 'bg-[#eef5f2] dark:bg-emerald-950/60 border-[#145343] text-[#145343] dark:text-emerald-300'
+                        : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <CalendarDays className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <span className="truncate">Academic Calendar</span>
                   </button>
 
                   {canEdit && (

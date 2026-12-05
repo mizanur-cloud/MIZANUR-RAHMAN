@@ -15,6 +15,7 @@ import {
   Lock,
   Radio,
   ClipboardList,
+  CalendarDays,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -28,6 +29,7 @@ interface WorkspaceSidebarProps {
   isSuperAdmin: boolean;
   onOpenLiveDashboard: () => void;
   onOpenAnnualPlan: () => void;
+  onOpenAcademicCalendar: () => void;
   onOpenClassMgmt: () => void;
   onOpenTeacherMgmt: () => void;
   onOpenSubjectMgmt: () => void;
@@ -48,6 +50,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   isSuperAdmin,
   onOpenLiveDashboard,
   onOpenAnnualPlan,
+  onOpenAcademicCalendar,
   onOpenClassMgmt,
   onOpenTeacherMgmt,
   onOpenSubjectMgmt,
@@ -98,6 +101,15 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           >
             <ClipboardList className="w-4 h-4 text-[#145343] dark:text-[#e5b95c] shrink-0" />
             <span className="truncate">বার্ষিক সিলেবাস ও প্ল্যান</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAcademicCalendar}
+            className="w-full px-2.5 py-2 text-xs font-bold text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border border-stone-200/90 dark:border-slate-800 rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+          >
+            <CalendarDays className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            <span className="truncate">Academic Calendar</span>
           </button>
         </div>
 

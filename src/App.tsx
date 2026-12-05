@@ -7,6 +7,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { saveAs } from 'file-saver';
 import {
+  AcademicCalendarDoc,
   AdminAccount,
   AnnualSubjectPlan,
   AuditActionType,
@@ -23,11 +24,13 @@ import {
   SchoolClass,
   Subject,
   Teacher,
+  ThemeMood,
   TimetableEntry,
 } from './types';
 import {
   AppState,
   clearSensitiveOfflineCaches,
+  loadStoredAcademicCalendar,
   loadStoredAnnualPlans,
   loadStoredDailyAbsences,
   loadStoredData,
@@ -35,6 +38,7 @@ import {
   loadStoredProxyLogs,
   resetToDefaults,
   saveRoutineSnapshot,
+  saveStoredAcademicCalendar,
   saveStoredAnnualPlans,
   saveStoredDailyAbsences,
   saveStoredData,
@@ -53,12 +57,14 @@ import {
   fetchLessonPlanFileFromCloud,
   PublishedRoutineMetadata,
   PublishedRoutineSchedule,
+  saveAcademicCalendarToCloud,
   saveAnnualPlanToCloud,
   saveDailyAbsenceToCloud,
   saveLessonPlanToCloud,
   saveProxyLogToCloud,
   saveRoutineToCloud,
   StaffContactMap,
+  subscribeAcademicCalendar,
   subscribeAllAdmins,
   subscribeAnnualPlans,
   subscribeAuditLogs,
@@ -71,7 +77,19 @@ import {
   updateProxyLogStatusInCloud,
   uploadLessonPlanFileToCloud,
 } from './services/rbacService';
-import { base64ToUint8Array } from './services/annualPlanUtils';
+import {
+  assignDatesToTopicsSkippingOffDays,
+  base64ToUint8Array,
+  buildAnnualPlanId,
+  computeYearlyClassCountForClassSubject,
+  getCalendarActiveClassStats,
+  getDefaultAcademicStartDate,
+  getFirstClassStartDateForSubject,
+  isActiveAcademicClassDate,
+  MAX_ANNUAL_CLASSES,
+  shiftConflictingTopicDates,
+  syncAnnualPlanDatesWithRoutine,
+} from './services/annualPlanUtils';
 import {
   AGRICULTURE_ROOM,
   areParallelSubjects,
@@ -112,6 +130,7 @@ import { LoginModal } from './components/LoginModal';
 import { ControlPanelView } from './components/ControlPanelView';
 import { LiveDashboardView } from './components/LiveDashboardView';
 import { AnnualPlanDashboardView } from './components/AnnualPlanDashboardView';
+import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { SchoolCrestLogo } from './components/SchoolCrestLogo';
 import { MobileNavigationDock } from './components/MobileNavigationDock';
 import { useViewMode } from './context/ViewModeContext';
@@ -171,20 +190,26 @@ export default function App() {
   const [dailyAbsences, setDailyAbsences] = useState<Record<string, DailyAbsenceRecord>>({});
   const [annualPlans, setAnnualPlans] = useState<AnnualSubjectPlan[]>(() => loadStoredAnnualPlans());
   const [lessonPlans, setLessonPlans] = useState<LessonPlanEntry[]>(() => loadStoredLessonPlans());
+  const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarDoc>(() =>
+    loadStoredAcademicCalendar(data.settings.academicYear || '2026')
+  );
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [secretRouteRequested, setSecretRouteRequested] = useState<boolean>(() => isSecretControlRoute());
   const { isMobileView, isDesktopView } = useViewMode();
 
-  // Dual-Theme Light / Dark mode state
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
-      return 'dark';
-    }
+  // 3-Mood Theme State: 'night' (Premium Obsidian), 'icon' (Icon Dreams Crest Glass), 'classic' (Clean Academic Daylight)
+  const [themeMood, setThemeMood] = useState<ThemeMood>(() => {
     try {
-      return localStorage.getItem('idsc_theme') === 'dark' ? 'dark' : 'light';
+      const savedMood = localStorage.getItem('idsc_theme_mood');
+      if (savedMood === 'night' || savedMood === 'icon' || savedMood === 'classic') {
+        return savedMood;
+      }
+      return localStorage.getItem('idsc_theme') === 'dark' ? 'night' : 'icon';
     } catch {
-      return 'light';
+      return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+        ? 'night'
+        : 'icon';
     }
   });
 
@@ -203,13 +228,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.classList.toggle('dark', themeMood === 'night');
+    document.documentElement.dataset.themeMood = themeMood;
     try {
-      localStorage.setItem('idsc_theme', theme);
+      localStorage.setItem('idsc_theme_mood', themeMood);
+      localStorage.setItem('idsc_theme', themeMood === 'night' ? 'dark' : 'light');
     } catch {
       // Ignore storage quota errors
     }
-  }, [theme]);
+  }, [themeMood]);
 
   // Active workspace tab
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('classes');
@@ -295,6 +322,7 @@ export default function App() {
   const metaReceivedRef = useRef(false);
   const schedReceivedRef = useRef(false);
   const initialCloudSeededRef = useRef(false);
+  const [routineCloudSettled, setRoutineCloudSettled] = useState(false);
 
   const applyMergedCloudState = useCallback(() => {
     const meta = cloudMetaRef.current;
@@ -326,6 +354,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const settleTimer = window.setTimeout(() => {
+      setRoutineCloudSettled(true);
+    }, 2500);
     const unsub = subscribePublishedRoutine(
       meta => {
         metaReceivedRef.current = true;
@@ -336,10 +367,17 @@ export default function App() {
         schedReceivedRef.current = true;
         cloudSchedRef.current = sched;
         applyMergedCloudState();
+        setRoutineCloudSettled(true);
       },
-      msg => showNotice(msg)
+      msg => {
+        setRoutineCloudSettled(true);
+        showNotice(msg);
+      }
     );
-    return () => unsub();
+    return () => {
+      window.clearTimeout(settleTimer);
+      unsub();
+    };
   }, [applyMergedCloudState, showNotice]);
 
   useEffect(() => {
@@ -363,6 +401,21 @@ export default function App() {
     );
     return () => unsub();
   }, [showNotice]);
+
+  useEffect(() => {
+    const activeYear = data.settings.academicYear || '2026';
+    const unsub = subscribeAcademicCalendar(
+      activeYear,
+      cloudCal => {
+        if (cloudCal) {
+          setAcademicCalendar(cloudCal);
+          saveStoredAcademicCalendar(cloudCal);
+        }
+      },
+      msg => showNotice(msg)
+    );
+    return () => unsub();
+  }, [data.settings.academicYear, showNotice]);
 
   useEffect(() => {
     if (!canEdit) {
@@ -1956,6 +2009,396 @@ export default function App() {
     }
   };
 
+  const handleSaveAcademicCalendar = async (
+    nextCalendar: AcademicCalendarDoc,
+    summary: string
+  ) => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin একাডেমিক ক্যালেন্ডার পরিবর্তন করতে পারবেন।');
+      return;
+    }
+    const prevCalendar = academicCalendar;
+    setAcademicCalendar(nextCalendar);
+    saveStoredAcademicCalendar(nextCalendar);
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await saveAcademicCalendarToCloud({
+        calendar: nextCalendar,
+        actorUid: firebaseUser.uid,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+        summary,
+      });
+    } catch (err) {
+      setAcademicCalendar(prevCalendar);
+      saveStoredAcademicCalendar(prevCalendar);
+      console.error('Failed to save academic calendar:', err);
+      showNotice('একাডেমিক ক্যালেন্ডার ক্লাউডে সংরক্ষণ করতে সমস্যা হয়েছে।');
+    }
+  };
+
+  const handleSyncAllAnnualPlansWithOffDays = async (offDates: string[]): Promise<number> => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: লেসন প্ল্যান সিঙ্ক করতে Admin লগইন প্রয়োজন।');
+      return 0;
+    }
+    const activeYear = data.settings.academicYear || '2026';
+    const updatedList: AnnualSubjectPlan[] = [];
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+
+    for (const plan of annualPlans) {
+      if (plan.academicYear !== activeYear) continue;
+      const { updatedPlan, changed } = syncAnnualPlanDatesWithRoutine({
+        plan,
+        workingDays: data.settings.workingDays,
+        entries: data.entries,
+        offDates,
+        calendarOverrides: academicCalendar.customOverrides,
+        academicYearFallback: activeYear,
+        classes: data.classes,
+        syncPlannedTotal: true,
+      });
+      if (changed) {
+        const nextPlan: AnnualSubjectPlan = {
+          ...updatedPlan,
+          updatedAt: new Date().toISOString(),
+          updatedByUid: firebaseUser.uid,
+          updatedByName: displayName,
+        };
+        updatedList.push(nextPlan);
+        upsertLocalAnnualPlan(nextPlan);
+        try {
+          await saveAnnualPlanToCloud({
+            plan: nextPlan,
+            actorUid: firebaseUser.uid,
+            actorEmail: email,
+            actorName: displayName,
+            actorRole,
+            summary: `রুটিন ও ক্যালেন্ডার সিঙ্ক (${plan.classId}/${plan.subjectId}): মোট ক্লাস ও তারিখ পুনঃবিন্যাস`,
+          });
+        } catch (err) {
+          console.error('Failed to sync plan off-days:', err);
+        }
+      }
+    }
+
+    if (updatedList.length > 0) {
+      showNotice(`${updatedList.length}টি বিষয়ের লেসন প্ল্যানের তারিখ ও ক্লাস সংখ্যা ক্যালেন্ডার অনুযায়ী সিঙ্ক হয়েছে।`);
+    }
+    return updatedList.length;
+  };
+
+  const handleApplyYearlyCountsToAllSubjects = async (): Promise<number> => {
+    if (!canEdit || !email || !firebaseUser) {
+      showNotice('অনুমতি নেই: সকল বিষয়ে বার্ষিক ক্লাস সংখ্যা সিঙ্ক করতে Admin লগইন প্রয়োজন।');
+      return 0;
+    }
+    const activeYear = data.settings.academicYear || '2026';
+    const calendarStats = getCalendarActiveClassStats({
+      academicYear: activeYear,
+      offDates: academicCalendar.offDates,
+      calendarOverrides: academicCalendar.customOverrides,
+      workingDays: data.settings.workingDays,
+    });
+    const subjectIdSet = new Set(data.subjects.map(s => s.id));
+    const existingByKey = new Map<string, AnnualSubjectPlan>();
+    annualPlans.forEach(p => {
+      if (p.academicYear === activeYear) {
+        existingByKey.set(`${p.classId}__${p.subjectId}`, p);
+      }
+    });
+
+    const updatedPlans: AnnualSubjectPlan[] = [];
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+
+    for (const cls of data.classes) {
+      const classSubIds: string[] = [];
+      const addSub = (id: string) => {
+        if (id && subjectIdSet.has(id) && !classSubIds.includes(id)) {
+          classSubIds.push(id);
+        }
+      };
+
+      if (isPlayOrNursery(cls)) addSub('sub-block-play-nur');
+      data.entries.forEach(e => {
+        if (e.classId === cls.id) addSub(e.subjectId);
+      });
+      cls.subjectRequirements.forEach(r => addSub(r.subjectId));
+      cls.sections.forEach(sec => {
+        sec.selectedSubjectIds?.forEach(id => addSub(id));
+        if (sec.subjectConfigs) {
+          Object.keys(sec.subjectConfigs).forEach(id => addSub(id));
+        }
+      });
+
+      for (const subId of classSubIds) {
+        const res = computeYearlyClassCountForClassSubject({
+          cls,
+          subjectId: subId,
+          entries: data.entries,
+          workingDays: data.settings.workingDays,
+          academicYear: activeYear,
+          offDates: academicCalendar.offDates,
+          calendarOverrides: academicCalendar.customOverrides,
+          calendarStats,
+        });
+        if (res.yearlyTotal <= 0) continue;
+
+        const targetTotal = Math.max(1, Math.min(MAX_ANNUAL_CLASSES, res.yearlyTotal));
+        const existing = existingByKey.get(`${cls.id}__${subId}`);
+
+        if (existing) {
+          const synced = syncAnnualPlanDatesWithRoutine({
+            plan: existing,
+            workingDays: data.settings.workingDays,
+            entries: data.entries,
+            offDates: academicCalendar.offDates,
+            calendarOverrides: academicCalendar.customOverrides,
+            academicYearFallback: activeYear,
+            classes: data.classes,
+            syncPlannedTotal: true,
+          });
+          if (synced.changed || existing.totalClassesPlanned !== targetTotal) {
+            const nextPlan: AnnualSubjectPlan = {
+              ...synced.updatedPlan,
+              totalClassesPlanned: targetTotal,
+              completedClasses: Math.min(targetTotal, synced.updatedPlan.completedClasses || 0),
+              updatedAt: new Date().toISOString(),
+              updatedByUid: firebaseUser.uid,
+              updatedByName: displayName,
+            };
+            updatedPlans.push(nextPlan);
+          }
+        } else {
+          updatedPlans.push({
+            id: buildAnnualPlanId(activeYear, cls.id, subId),
+            academicYear: activeYear,
+            classId: cls.id,
+            subjectId: subId,
+            totalClassesPlanned: targetTotal,
+            completedClasses: 0,
+            topics: [],
+            fileRefs: [],
+            updatedAt: new Date().toISOString(),
+            updatedByUid: firebaseUser.uid,
+            updatedByName: displayName,
+          });
+        }
+      }
+    }
+
+    if (updatedPlans.length === 0) {
+      showNotice('সকল বিষয়ের বাৎসরিক ক্লাস সংখ্যা ইতোমধ্যে ক্যালেন্ডার ও রুটিনের সাথে সমন্বিত আছে।');
+      return 0;
+    }
+
+    setAnnualPlans(prev => {
+      const byId = new Map(updatedPlans.map(p => [p.id, p]));
+      const next = prev.map(p => byId.get(p.id) || p);
+      updatedPlans.forEach(p => {
+        if (!prev.some(existing => existing.id === p.id)) {
+          next.push(p);
+        }
+      });
+      saveStoredAnnualPlans(next);
+      return next;
+    });
+
+    await Promise.all(
+      updatedPlans.map(nextPlan =>
+        saveAnnualPlanToCloud({
+          plan: nextPlan,
+          actorUid: firebaseUser.uid,
+          actorEmail: email,
+          actorName: displayName,
+          actorRole,
+          summary: `ক্যালেন্ডার (${calendarStats.totalActiveClassDays} দিন) × রুটিন সমন্বয়: ${nextPlan.classId}/${nextPlan.subjectId} → মোট ${nextPlan.totalClassesPlanned} ক্লাস`,
+        })
+      )
+    );
+
+    showNotice(`${updatedPlans.length}টি বিষয়ের বাৎসরিক মোট ক্লাস সংখ্যা ক্যালেন্ডার ও রুটিন অনুযায়ী সেট হয়েছে।`);
+    return updatedPlans.length;
+  };
+
+  // Auto-sync ALL saved Annual Lesson Plans (#1..#N dates) with each subject's scheduled days in Class Routine
+  // starting from January's 1st active class day (strictly Blue Regular Class Days skipping Off-Days), and automatically
+  // recalculate dates & totals whenever the Class Routine or Academic Calendar changes.
+  const prevRoutineSigByPlanRef = useRef<Map<string, string>>(new Map());
+  const syncedCloudPlanHashRef = useRef<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (
+      !routineCloudSettled ||
+      annualPlans.length === 0 ||
+      data.classes.length === 0 ||
+      data.subjects.length === 0
+    ) {
+      return;
+    }
+
+    const offDateSet = new Set(academicCalendar.offDates);
+    const offDatesKey = [...academicCalendar.offDates].sort().join(',');
+    const overridesObj = academicCalendar.customOverrides || {};
+    const overridesKey = Object.keys(overridesObj)
+      .sort()
+      .map(k => `${k}:${overridesObj[k].color || ''}:${overridesObj[k].secondaryColor || ''}`)
+      .join('|');
+    const activeYearFallback = data.settings.academicYear || '2026';
+    const jsDayNames: DayOfWeek[] = [
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+    ];
+
+    const plansToSync: { nextPlan: AnnualSubjectPlan; janStart: string; sig: string }[] = [];
+
+    for (const plan of annualPlans) {
+      if (!Array.isArray(plan.topics) || plan.topics.length === 0) continue;
+
+      const { activeDays: preActiveDays, hasExplicitRoutineEntries: preHasExplicit } =
+        syncAnnualPlanDatesWithRoutine({
+          plan,
+          workingDays: data.settings.workingDays,
+          entries: data.entries,
+          offDates: academicCalendar.offDates,
+          calendarOverrides: overridesObj,
+          academicYearFallback: activeYearFallback,
+          classes: data.classes,
+          syncPlannedTotal: false,
+        });
+
+      const currentSig = `${plan.academicYear || activeYearFallback}|${preActiveDays.join(',')}|${
+        preHasExplicit ? '1' : '0'
+      }|${offDatesKey}|${overridesKey}`;
+      const prevSig = prevRoutineSigByPlanRef.current.get(plan.id);
+      prevRoutineSigByPlanRef.current.set(plan.id, currentSig);
+
+      const isRoutineOrCalendarModified = prevSig !== undefined && prevSig !== currentSig;
+
+      const { updatedPlan, changed, janStart, activeDays } =
+        syncAnnualPlanDatesWithRoutine({
+          plan,
+          workingDays: data.settings.workingDays,
+          entries: data.entries,
+          offDates: academicCalendar.offDates,
+          calendarOverrides: overridesObj,
+          academicYearFallback: activeYearFallback,
+          classes: data.classes,
+          syncPlannedTotal: isRoutineOrCalendarModified,
+        });
+
+      const hasInvalidOrNonRoutineDates = plan.topics.some(t => {
+        if (!t.date || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return true;
+        if (
+          !isActiveAcademicClassDate({
+            dateKey: t.date,
+            offDateSet,
+            calendarOverrides: overridesObj,
+            workingDays: data.settings.workingDays,
+          })
+        ) {
+          return true;
+        }
+        if (t.date < janStart) return true;
+        const [yStr, mStr, dStr] = t.date.split('-');
+        const utcDay = new Date(
+          Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr))
+        ).getUTCDay();
+        const dayEnum = jsDayNames[utcDay];
+        return !activeDays.includes(dayEnum);
+      });
+
+      const isInitialOrRoutineChanged = prevSig === undefined || prevSig !== currentSig;
+      if (changed && (isInitialOrRoutineChanged || hasInvalidOrNonRoutineDates)) {
+        const nextPlan: AnnualSubjectPlan = {
+          ...updatedPlan,
+          updatedAt: new Date().toISOString(),
+          updatedByUid: firebaseUser?.uid || plan.updatedByUid || 'admin',
+          updatedByName: displayName || plan.updatedByName || 'Admin',
+        };
+        plansToSync.push({ nextPlan, janStart, sig: currentSig });
+      }
+    }
+
+    if (plansToSync.length === 0) return;
+
+    // Immediately update local state & cache so Live Dashboard & Annual Plan reflect updated dates instantly
+    setAnnualPlans(prev => {
+      const byId = new Map(plansToSync.map(item => [item.nextPlan.id, item.nextPlan]));
+      const next = prev.map(p => byId.get(p.id) || p);
+      saveStoredAnnualPlans(next);
+      return next;
+    });
+
+    // When an Active Admin or Super Admin is signed in, persist recalculated dates to Cloud Firestore once per signature
+    if (authReady && canEdit && email && firebaseUser) {
+      const pendingCloud = plansToSync.filter(({ nextPlan, sig }) => {
+        const dateHash = `${sig}__${nextPlan.topics.map(t => t.date || '').join(',')}`;
+        return syncedCloudPlanHashRef.current.get(nextPlan.id) !== dateHash;
+      });
+
+      if (pendingCloud.length > 0) {
+        const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+        pendingCloud.forEach(({ nextPlan, sig }) => {
+          const dateHash = `${sig}__${nextPlan.topics.map(t => t.date || '').join(',')}`;
+          syncedCloudPlanHashRef.current.set(nextPlan.id, dateHash);
+        });
+
+        void Promise.all(
+          pendingCloud.map(({ nextPlan, janStart }) =>
+            saveAnnualPlanToCloud({
+              plan: nextPlan,
+              actorUid: firebaseUser.uid,
+              actorEmail: email,
+              actorName: displayName,
+              actorRole,
+              summary: `রুটিন অনুযায়ী লেসন প্ল্যান তারিখ অটো-সিঙ্ক (${nextPlan.classId}/${nextPlan.subjectId}, ১ম ক্লাস: ${janStart})`,
+            })
+          )
+        )
+          .then(() => {
+            if (pendingCloud.length === 1) {
+              const only = pendingCloud[0].nextPlan;
+              const clsName = data.classes.find(c => c.id === only.classId)?.name || '';
+              const subName = data.subjects.find(s => s.id === only.subjectId)?.name || '';
+              showNotice(
+                `রুটিন অনুযায়ী ${clsName} (${subName})-এর লেসন প্ল্যানের তারিখ (${pendingCloud[0].janStart} থেকে) অটো-আপডেট হয়েছে।`
+              );
+            } else {
+              showNotice(
+                `রুটিন অনুযায়ী ${pendingCloud.length}টি বিষয়ের লেসন প্ল্যানের তারিখ অটো-আপডেট হয়েছে।`
+              );
+            }
+          })
+          .catch(err => {
+            console.error('Failed to auto-sync annual plan dates in cloud:', err);
+          });
+      }
+    }
+  }, [
+    annualPlans,
+    data.classes,
+    data.subjects,
+    data.entries,
+    data.settings.academicYear,
+    data.settings.workingDays,
+    academicCalendar.offDates,
+    academicCalendar.customOverrides,
+    authReady,
+    canEdit,
+    email,
+    firebaseUser,
+    displayName,
+    isSuperAdmin,
+    routineCloudSettled,
+    showNotice,
+  ]);
+
   const routeAccessDenied = authReady && secretRouteRequested && !isSuperAdmin;
 
   const handleSelectTab = (tab: WorkspaceTab) => {
@@ -1967,15 +2410,22 @@ export default function App() {
     setActiveTab(tab);
   };
 
+  const mobileOuterBgClass =
+    themeMood === 'night'
+      ? 'relative min-h-screen bg-[#050810] md:bg-[#04070d] md:py-4 md:px-4 font-sans transition-colors'
+      : themeMood === 'classic'
+      ? 'relative min-h-screen bg-[#e2e8f0] md:bg-slate-200/90 md:py-4 md:px-4 font-sans transition-colors'
+      : 'relative min-h-screen bg-[#ede6d4] md:bg-[#e5decb] md:py-4 md:px-4 font-sans transition-colors';
+
   return (
     <div
       className={
         isMobileView
-          ? 'relative min-h-screen bg-[#e9e4d8] md:bg-stone-200/80 dark:bg-[#050810] md:dark:bg-[#04070d] md:py-4 md:px-4 font-sans transition-colors'
+          ? mobileOuterBgClass
           : 'relative min-h-screen text-stone-800 dark:text-slate-100 flex flex-col font-sans transition-colors'
       }
     >
-      {!isMobileView && <AmbientCrestBackground />}
+      {!isMobileView && <AmbientCrestBackground mood={themeMood} />}
 
       <div
         className={
@@ -1984,7 +2434,7 @@ export default function App() {
             : 'relative z-10 flex-1 flex flex-col'
         }
       >
-        {isMobileView && <AmbientCrestBackground contained />}
+        {isMobileView && <AmbientCrestBackground contained mood={themeMood} />}
         <div className={isMobileView ? 'relative z-10 flex-1 flex flex-col' : 'flex-1 flex flex-col'}>
       {/* Top 3-Zone Navigation Header */}
       <Navbar
@@ -1994,8 +2444,8 @@ export default function App() {
         warningCount={warningCount}
         schoolName={data.settings.schoolName}
         academicYear={data.settings.academicYear}
-        theme={theme}
-        onToggleTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
+        themeMood={themeMood}
+        onChangeThemeMood={setThemeMood}
         canUndo={canEdit && past.length > 0}
         canRedo={canEdit && future.length > 0}
         onUndo={handleUndo}
@@ -2107,6 +2557,7 @@ export default function App() {
             isSuperAdmin={isSuperAdmin}
             onOpenLiveDashboard={() => setActiveTab('live')}
             onOpenAnnualPlan={() => setActiveTab('annual-plan')}
+            onOpenAcademicCalendar={() => setActiveTab('academic-calendar')}
             onOpenClassMgmt={() => canEdit && setIsClassMgmtOpen(true)}
             onOpenTeacherMgmt={() => canEdit && setIsTeacherMgmtOpen(true)}
             onOpenSubjectMgmt={() => canEdit && setIsSubjectMgmtOpen(true)}
@@ -2165,6 +2616,8 @@ export default function App() {
                   proxyLogs={proxyLogs}
                   annualPlans={annualPlans}
                   lessonPlans={lessonPlans}
+                  offDates={academicCalendar.offDates}
+                  calendarOverrides={academicCalendar.customOverrides}
                   settings={data.settings}
                   onSelectClassSection={(cId, sId) => {
                     setSelectedClassId(cId);
@@ -2268,6 +2721,27 @@ export default function App() {
                   onQuickToggleLessonPlanStatus={handleQuickToggleLessonPlanStatus}
                   onDeleteLessonPlan={handleDeleteLessonPlan}
                   onBulkImportLessonPlans={handleBulkImportLessonPlans}
+                  offDates={academicCalendar.offDates}
+                  calendarOverrides={academicCalendar.customOverrides}
+                  onOpenAcademicCalendar={() => setActiveTab('academic-calendar')}
+                />
+              )}
+
+              {activeTab === 'academic-calendar' && (
+                <AcademicCalendarView
+                  calendar={academicCalendar}
+                  annualPlans={annualPlans}
+                  classes={data.classes}
+                  subjects={data.subjects}
+                  entries={data.entries}
+                  settings={data.settings}
+                  actorUid={firebaseUser?.uid}
+                  actorName={displayName}
+                  readOnly={!canEdit}
+                  onSaveCalendar={handleSaveAcademicCalendar}
+                  onSyncAnnualPlansWithOffDays={handleSyncAllAnnualPlansWithOffDays}
+                  onApplyYearlyCountsToAnnualPlans={handleApplyYearlyCountsToAllSubjects}
+                  onOpenAnnualPlan={() => setActiveTab('annual-plan')}
                 />
               )}
 
@@ -2391,6 +2865,8 @@ export default function App() {
               showNotice('সফলভাবে লগআউট হয়েছে।');
             });
           }}
+          themeMood={themeMood}
+          onChangeThemeMood={setThemeMood}
         />
       )}
 

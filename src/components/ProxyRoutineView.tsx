@@ -99,6 +99,10 @@ interface PendingOverrideRequest {
   items: { log: ProxyLogEntry; isNew: boolean }[];
 }
 
+type AutoSuggestModalTarget =
+  | { kind: 'slot'; slotKey: string; snapshot: SlotItem }
+  | { kind: 'log'; logId: string; snapshot: ProxyLogEntry };
+
 interface ProxyRoutineViewProps {
   settings: SchoolSettings;
   teachers: Teacher[];
@@ -127,6 +131,28 @@ function getDateForWeekdayInWeek(anchorDateStr: string, targetDay: DayOfWeek): s
   const dt = new Date(parts[0], parts[1] - 1, parts[2]);
   dt.setDate(dt.getDate() + targetIdx);
   return getLocalDateStr(dt);
+}
+
+const BENGALI_MONTH_NAMES = [
+  'জানুয়ারি',
+  'ফেব্রুয়ারি',
+  'মার্চ',
+  'এপ্রিল',
+  'মে',
+  'জুন',
+  'জুলাই',
+  'আগস্ট',
+  'সেপ্টেম্বর',
+  'অক্টোবর',
+  'নভেম্বর',
+  'ডিসেম্বর',
+];
+
+function formatMonthLabelBn(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const mIdx = Number(mStr) - 1;
+  const mName = BENGALI_MONTH_NAMES[mIdx];
+  return mName ? `${mName} ${yStr}` : monthKey;
 }
 
 const STATUS_BADGE_MAP: Record<
@@ -184,6 +210,12 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   const [focusedSlotKey, setFocusedSlotKey] = useState<string | null>(null);
   const [suggestionSortMode, setSuggestionSortMode] = useState<'gap_fit' | 'lowest_load' | 'subject_first'>('gap_fit');
   const [customSubstituteMap, setCustomSubstituteMap] = useState<Record<string, string>>({});
+  const [slotGapFilterMap, setSlotGapFilterMap] = useState<Record<string, boolean>>({});
+  const [autoSuggestModalTarget, setAutoSuggestModalTarget] = useState<AutoSuggestModalTarget | null>(null);
+  const [modalFilterMode, setModalFilterMode] = useState<'all_free' | 'active_gaps' | 'subject_match'>('all_free');
+  const [modalSearch, setModalSearch] = useState<string>('');
+  const [showModalBusyTeachers, setShowModalBusyTeachers] = useState<boolean>(false);
+  const [modalRuleError, setModalRuleError] = useState<string | null>(null);
   const [showBusyTeachers, setShowBusyTeachers] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [ruleErrorNotice, setRuleErrorNotice] = useState<string | null>(null);
@@ -235,6 +267,11 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   // Workload overview filters
   const [workloadSearch, setWorkloadSearch] = useState('');
   const [workloadFilter, setWorkloadFilter] = useState<'all' | 'alerts' | 'eligible'>('all');
+
+  // Current-month per-teacher proxy summary card controls
+  const [monthlySummaryMonthMode, setMonthlySummaryMonthMode] = useState<'current' | 'selected'>('current');
+  const [monthlySummarySearch, setMonthlySummarySearch] = useState('');
+  const [monthlySummaryFilter, setMonthlySummaryFilter] = useState<'all' | 'active'>('all');
 
   // Report & Log filters
   const [reportPreset, setReportPreset] = useState<ReportRangePreset>('week');
@@ -380,6 +417,24 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       settings,
     });
   }, [focusedSlot, absentTeacherIds, entries, proxyLogs, teachers, classes, subjects, periodTimings, suggestionSortMode, settings]);
+
+  const isFocusedSlotGapFiltered = Boolean(focusedSlot && slotGapFilterMap[focusedSlot.slotKey]);
+
+  const focusedSlotActiveGapCandidates = useMemo(() => {
+    if (!focusedSlotEvaluation) return [];
+    return focusedSlotEvaluation.freeCandidates.filter(
+      c =>
+        c.gapAnalysis.gapCategory === 'optimal_midday_gap' ||
+        c.gapAnalysis.gapCategory === 'open_session_gap'
+    );
+  }, [focusedSlotEvaluation]);
+
+  const displayedFocusedCandidates = useMemo(() => {
+    if (!focusedSlotEvaluation) return [];
+    return isFocusedSlotGapFiltered
+      ? focusedSlotActiveGapCandidates
+      : focusedSlotEvaluation.freeCandidates;
+  }, [focusedSlotEvaluation, isFocusedSlotGapFiltered, focusedSlotActiveGapCandidates]);
 
   // Period-by-Period Teaching Gap Finder data for (selectedDate, selectedDay)
   const periodGapCountsMap = useMemo(() => {
@@ -602,6 +657,87 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
 
     const { log, isNew } = buildLogEntryFromSlot(slot, candidate);
     await commitProxyItems([{ log, isNew }]);
+  };
+
+  // Toggle teaching-gap filter on the Daily Planner suggestion panel
+  const handleToggleSlotAutoSuggest = (slot: SlotItem) => {
+    const nextActive = !slotGapFilterMap[slot.slotKey];
+    setSlotGapFilterMap(prev => ({ ...prev, [slot.slotKey]: nextActive }));
+    setFocusedSlotKey(slot.slotKey);
+    if (nextActive) {
+      setSuggestionSortMode('gap_fit');
+    }
+  };
+
+  // Open Auto-Suggest Substitute modal for a Daily Planner row
+  const handleOpenAutoSuggestModalForSlot = (slot: SlotItem) => {
+    setFocusedSlotKey(slot.slotKey);
+    setModalFilterMode('all_free');
+    setModalSearch('');
+    setShowModalBusyTeachers(false);
+    setModalRuleError(null);
+    setAutoSuggestModalTarget({ kind: 'slot', slotKey: slot.slotKey, snapshot: slot });
+  };
+
+  // Open Auto-Suggest Substitute modal for a Proxy Log & Report row
+  const handleOpenAutoSuggestModalForLog = (log: ProxyLogEntry) => {
+    setModalFilterMode('all_free');
+    setModalSearch('');
+    setShowModalBusyTeachers(false);
+    setModalRuleError(null);
+    setAutoSuggestModalTarget({ kind: 'log', logId: log.id, snapshot: log });
+  };
+
+  // Update a saved ProxyLogEntry from the Auto-Suggest Substitute modal
+  const handleAssignReportLogSubstitute = async (
+    log: ProxyLogEntry,
+    candidate: RankedProxyCandidate
+  ) => {
+    if (candidate.limitEval.hasHardClash) {
+      const clashMsg =
+        candidate.limitEval.warnings.find(w => w.severity === 'error')?.message ||
+        `${candidate.teacher.name}-কে এই প্রক্সি ক্লাসে বরাদ্দ করা যাবে না (দিনে ১টির বেশি প্রক্সি বা টাইম ক্ল্যাশ অনুমোদিত নয়)।`;
+      setModalRuleError(clashMsg);
+      return;
+    }
+
+    setModalRuleError(null);
+    const matchType = candidate.isSameSubject
+      ? ('same_subject' as const)
+      : candidate.isSameDepartment
+      ? ('same_department' as const)
+      : ('free_teacher' as const);
+    const updatedBase: ProxyLogEntry = {
+      ...log,
+      proxyTeacherId: candidate.teacher.id,
+      proxyTeacherName: candidate.teacher.name,
+      matchType,
+      matchReason: `${candidate.gapAnalysis.gapCategoryLabel} · ${candidate.inlineLabel}${
+        candidate.isSameSubject ? ' · Same Subject' : candidate.isSameDepartment ? ' · Dept Peer' : ''
+      }`,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (candidate.limitEval.requiresOverride && candidate.limitEval.warnings.length > 0) {
+      const warningTexts = candidate.limitEval.warnings.map(w => w.message);
+      setAutoSuggestModalTarget(null);
+      setPendingOverride({
+        title: `${candidate.teacher.name} — লোড লিমিট সতর্কতা (${log.periodLabel})`,
+        warnings: warningTexts,
+        items: [
+          {
+            log: { ...updatedBase, overriddenWarning: warningTexts.join(' | ') },
+            isNew: false,
+          },
+        ],
+      });
+      return;
+    }
+
+    const { overriddenWarning: _ignoredWarning, ...cleanLog } = updatedBase;
+    void _ignoredWarning;
+    await commitProxyItems([{ log: cleanLog, isNew: false }]);
+    setAutoSuggestModalTarget(null);
   };
 
   // Save all matched unsaved auto-suggestions for selectedDate
@@ -894,6 +1030,95 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
 
   // Report & Log Filtering
   const todayStr = getLocalDateStr();
+
+  // Current-month per-teacher proxy summary calculation (defaults strictly to current month YYYY-MM)
+  const currentMonthKey = todayStr.slice(0, 7);
+  const selectedMonthKey = selectedDate.slice(0, 7);
+  const monthlySummaryActiveKey =
+    monthlySummaryMonthMode === 'selected' && selectedMonthKey !== currentMonthKey
+      ? selectedMonthKey
+      : currentMonthKey;
+
+  const monthlyTeacherProxySummary = useMemo(() => {
+    const statsByTeacher = new Map<
+      string,
+      { totalCount: number; completedCount: number; assignedCount: number; dates: Set<string> }
+    >();
+
+    let monthTotalProxies = 0;
+    let monthCompletedProxies = 0;
+
+    for (const log of proxyLogs) {
+      if (!log.date || !log.date.startsWith(monthlySummaryActiveKey)) continue;
+      if (log.status === 'cancelled') continue;
+
+      monthTotalProxies += 1;
+      if (log.status === 'completed') monthCompletedProxies += 1;
+
+      const existing = statsByTeacher.get(log.proxyTeacherId) || {
+        totalCount: 0,
+        completedCount: 0,
+        assignedCount: 0,
+        dates: new Set<string>(),
+      };
+      existing.totalCount += 1;
+      if (log.status === 'completed') existing.completedCount += 1;
+      else existing.assignedCount += 1;
+      existing.dates.add(log.date);
+      statsByTeacher.set(log.proxyTeacherId, existing);
+    }
+
+    const allRows = teachers
+      .map(teacher => {
+        const st = statsByTeacher.get(teacher.id);
+        return {
+          teacher,
+          totalCount: st?.totalCount || 0,
+          completedCount: st?.completedCount || 0,
+          assignedCount: st?.assignedCount || 0,
+          distinctDays: st ? st.dates.size : 0,
+          isExempt: !isEligibleForProxy(teacher, classes),
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.totalCount - a.totalCount ||
+          b.completedCount - a.completedCount ||
+          a.teacher.name.localeCompare(b.teacher.name)
+      );
+
+    const activeTeacherCount = allRows.filter(r => r.totalCount > 0).length;
+    const maxTeacherCount = allRows.reduce((mx, r) => Math.max(mx, r.totalCount), 0);
+    const q = monthlySummarySearch.trim().toLowerCase();
+
+    const filteredRows = allRows.filter(row => {
+      if (monthlySummaryFilter === 'active' && row.totalCount === 0) return false;
+      if (!q) return true;
+      return (
+        row.teacher.name.toLowerCase().includes(q) ||
+        row.teacher.initials.toLowerCase().includes(q) ||
+        (row.teacher.designation || '').toLowerCase().includes(q)
+      );
+    });
+
+    return {
+      monthKey: monthlySummaryActiveKey,
+      monthLabel: formatMonthLabelBn(monthlySummaryActiveKey),
+      monthTotalProxies,
+      monthCompletedProxies,
+      activeTeacherCount,
+      maxTeacherCount,
+      filteredRows,
+      totalTeacherCount: allRows.length,
+    };
+  }, [
+    proxyLogs,
+    teachers,
+    classes,
+    monthlySummaryActiveKey,
+    monthlySummarySearch,
+    monthlySummaryFilter,
+  ]);
   const { filteredReportLogs, reportRangeLabel } = useMemo(() => {
     let startBound = '';
     let endBound = '';
@@ -945,6 +1170,198 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
     filterClassSection,
     filterPeriod,
     filterStatus,
+  ]);
+
+  // Resolve live target data for the Auto-Suggest Substitute Modal
+  const resolvedAutoSuggestData = useMemo(() => {
+    if (!autoSuggestModalTarget) return null;
+    if (autoSuggestModalTarget.kind === 'slot') {
+      const liveSlot =
+        dailySlots.find(s => s.slotKey === autoSuggestModalTarget.slotKey) ||
+        autoSuggestModalTarget.snapshot;
+      return {
+        kind: 'slot' as const,
+        slot: liveSlot,
+        date: liveSlot.date,
+        day: liveSlot.day,
+        periodIndex: liveSlot.periodIndex,
+        periodLabel: liveSlot.periodLabel,
+        periodTime: liveSlot.periodTime,
+        className: liveSlot.className,
+        sectionName: liveSlot.sectionName,
+        subjectId: liveSlot.subjectId,
+        subjectName: liveSlot.subjectName,
+        subjectColor: liveSlot.subjectColor,
+        absentTeacherId: liveSlot.absentTeacherId,
+        absentTeacherName: liveSlot.absentTeacherName,
+        currentProxyTeacherId: liveSlot.savedLog?.proxyTeacherId || '',
+        currentProxyTeacherName: liveSlot.savedLog?.proxyTeacherName || '',
+        ignoreProxyLogId: liveSlot.savedLog?.id,
+      };
+    }
+
+    const liveLog =
+      proxyLogs.find(l => l.id === autoSuggestModalTarget.logId) ||
+      autoSuggestModalTarget.snapshot;
+    return {
+      kind: 'log' as const,
+      log: liveLog,
+      date: liveLog.date,
+      day: liveLog.day,
+      periodIndex: liveLog.periodIndex,
+      periodLabel: liveLog.periodLabel,
+      periodTime: liveLog.periodTime,
+      className: liveLog.className,
+      sectionName: liveLog.sectionName,
+      subjectId: liveLog.subjectId,
+      subjectName: liveLog.subjectName,
+      subjectColor: liveLog.subjectColor || '#145343',
+      absentTeacherId: liveLog.absentTeacherId,
+      absentTeacherName: liveLog.absentTeacherName,
+      currentProxyTeacherId: liveLog.proxyTeacherId,
+      currentProxyTeacherName: liveLog.proxyTeacherName,
+      ignoreProxyLogId: liveLog.id,
+    };
+  }, [autoSuggestModalTarget, dailySlots, proxyLogs]);
+
+  // Evaluate teachers who are free in `entries` for (day, periodIndex) and within daily proxy limit,
+  // then sort strictly by their availability.
+  const autoSuggestModalEvaluation = useMemo(() => {
+    if (!resolvedAutoSuggestData) return null;
+    const absentSet = new Set<string>(
+      dailyAbsences[resolvedAutoSuggestData.date]?.absentTeacherIds || []
+    );
+    if (resolvedAutoSuggestData.date === selectedDate) {
+      absentTeacherIds.forEach(id => absentSet.add(id));
+    }
+    if (resolvedAutoSuggestData.absentTeacherId) {
+      absentSet.add(resolvedAutoSuggestData.absentTeacherId);
+    }
+
+    const evaluation = evaluateProxyCandidatesForSlot({
+      date: resolvedAutoSuggestData.date,
+      day: resolvedAutoSuggestData.day,
+      periodIndex: resolvedAutoSuggestData.periodIndex,
+      subjectId: resolvedAutoSuggestData.subjectId,
+      absentTeacherIdsOnDate: Array.from(absentSet),
+      allEntries: entries,
+      existingProxyLogs: proxyLogs,
+      teachers,
+      classes,
+      subjects,
+      periodTimings,
+      ignoreProxyLogId: resolvedAutoSuggestData.ignoreProxyLogId,
+      sortMode: 'gap_fit',
+      settings,
+    });
+
+    // Enforce exact check: free (no entries on that day & period) and within daily proxy limit (< 1/day)
+    const eligibleAvailable = [...evaluation.freeCandidates].filter(c => {
+      const hasEntryOnSlot = entries.some(
+        e =>
+          e.teacherId === c.teacher.id &&
+          e.day === resolvedAutoSuggestData.day &&
+          e.periodIndex === resolvedAutoSuggestData.periodIndex
+      );
+      if (hasEntryOnSlot) return false;
+      if (c.workload.proxyDailyPeriods >= 1) return false;
+      return true;
+    });
+
+    // Sort by availability: no warnings first -> gap suitability -> daily remaining capacity -> weekly remaining capacity -> lower total load
+    eligibleAvailable.sort((a, b) => {
+      const aWarn = a.limitEval.requiresOverride ? 1 : 0;
+      const bWarn = b.limitEval.requiresOverride ? 1 : 0;
+      if (aWarn !== bWarn) return aWarn - bWarn;
+
+      const aNear = a.limitEval.isNearLimit ? 1 : 0;
+      const bNear = b.limitEval.isNearLimit ? 1 : 0;
+      if (aNear !== bNear) return aNear - bNear;
+
+      if (a.gapAnalysis.gapSuitabilityScore !== b.gapAnalysis.gapSuitabilityScore) {
+        return b.gapAnalysis.gapSuitabilityScore - a.gapAnalysis.gapSuitabilityScore;
+      }
+
+      const aDailyRem = a.workload.dailyMax - a.workload.totalDailyLoad;
+      const bDailyRem = b.workload.dailyMax - b.workload.totalDailyLoad;
+      if (aDailyRem !== bDailyRem) return bDailyRem - aDailyRem;
+
+      if (a.workload.remainingWeeklyCapacity !== b.workload.remainingWeeklyCapacity) {
+        return b.workload.remainingWeeklyCapacity - a.workload.remainingWeeklyCapacity;
+      }
+
+      if (a.workload.proxyWeeklyPeriods !== b.workload.proxyWeeklyPeriods) {
+        return a.workload.proxyWeeklyPeriods - b.workload.proxyWeeklyPeriods;
+      }
+
+      return a.teacher.name.localeCompare(b.teacher.name);
+    });
+
+    return {
+      freeCandidates: eligibleAvailable,
+      busyCandidates: evaluation.busyCandidates,
+    };
+  }, [
+    resolvedAutoSuggestData,
+    dailyAbsences,
+    selectedDate,
+    absentTeacherIds,
+    entries,
+    proxyLogs,
+    teachers,
+    classes,
+    subjects,
+    periodTimings,
+    settings,
+  ]);
+
+  const autoSuggestModalActiveGapCandidates = useMemo(() => {
+    if (!autoSuggestModalEvaluation) return [];
+    return autoSuggestModalEvaluation.freeCandidates.filter(
+      c =>
+        c.gapAnalysis.gapCategory === 'optimal_midday_gap' ||
+        c.gapAnalysis.gapCategory === 'open_session_gap'
+    );
+  }, [autoSuggestModalEvaluation]);
+
+  const autoSuggestModalSubjectMatchCandidates = useMemo(() => {
+    if (!autoSuggestModalEvaluation) return [];
+    return autoSuggestModalEvaluation.freeCandidates.filter(
+      c => c.isSameSubject || c.isSameDepartment
+    );
+  }, [autoSuggestModalEvaluation]);
+
+  const autoSuggestModalDisplayedCandidates = useMemo(() => {
+    if (!autoSuggestModalEvaluation) return [];
+    const basePool =
+      modalFilterMode === 'active_gaps'
+        ? autoSuggestModalActiveGapCandidates
+        : modalFilterMode === 'subject_match'
+        ? autoSuggestModalSubjectMatchCandidates
+        : autoSuggestModalEvaluation.freeCandidates;
+
+    const q = modalSearch.trim().toLowerCase();
+    if (!q) return basePool;
+
+    return basePool.filter(c => {
+      const subjectNames = c.teacher.subjectIds
+        .map(sId => subjectMap.get(sId)?.name || '')
+        .join(' ')
+        .toLowerCase();
+      return (
+        c.teacher.name.toLowerCase().includes(q) ||
+        c.teacher.initials.toLowerCase().includes(q) ||
+        (c.teacher.designation || '').toLowerCase().includes(q) ||
+        subjectNames.includes(q)
+      );
+    });
+  }, [
+    autoSuggestModalEvaluation,
+    modalFilterMode,
+    autoSuggestModalActiveGapCandidates,
+    autoSuggestModalSubjectMatchCandidates,
+    modalSearch,
+    subjectMap,
   ]);
 
   // Report KPIs + Teacher-wise Summary Table
@@ -1448,6 +1865,21 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                       saved?.matchReason ||
                       suggestion?.matchReason ||
                       'ফ্রি শিক্ষক উপলব্ধ নেই';
+                    const isRowGapFiltered = Boolean(slotGapFilterMap[slot.slotKey]);
+                    const rowGapCandidates = slotCandidates.freeCandidates.filter(
+                      c =>
+                        c.gapAnalysis.gapCategory === 'optimal_midday_gap' ||
+                        c.gapAnalysis.gapCategory === 'open_session_gap'
+                    );
+                    const rowSelectableCandidates = isRowGapFiltered
+                      ? rowGapCandidates
+                      : slotCandidates.freeCandidates;
+                    const selectedTeacherMissingFromFilter =
+                      Boolean(selectedTeacherId) &&
+                      !rowSelectableCandidates.some(c => c.teacher.id === selectedTeacherId);
+                    const selectedTeacherFallbackObj = selectedTeacherMissingFromFilter
+                      ? teacherMap.get(selectedTeacherId)
+                      : undefined;
 
                     return (
                       <div
@@ -1513,7 +1945,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Merged Inline Dropdown (Old Rule) + Status & Smart Suggestion Drawer (New Rule) */}
+                        {/* Merged Inline Dropdown (Filtered by Teaching Gaps when Auto-Suggest Substitute is active) + Controls */}
                         <div
                           className="mt-2.5 pt-2.5 border-t border-stone-100 dark:border-slate-800/80 space-y-2"
                           onClick={e => e.stopPropagation()}
@@ -1528,15 +1960,42 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                                   : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
                               }`}
                             >
-                              <option value="">— বদলি শিক্ষক নির্বাচন করুন —</option>
-                              {slotCandidates.freeCandidates.map(c => (
+                              <option value="">
+                                {isRowGapFiltered
+                                  ? `— টিচিং গ্যাপ বদলি শিক্ষক (${rowSelectableCandidates.length} জন) —`
+                                  : '— বদলি শিক্ষক নির্বাচন করুন —'}
+                              </option>
+                              {selectedTeacherFallbackObj && (
+                                <option value={selectedTeacherId}>
+                                  {selectedTeacherFallbackObj.name} ({selectedTeacherFallbackObj.initials}) · বর্তমান নির্ধারিত
+                                </option>
+                              )}
+                              {rowSelectableCandidates.map(c => (
                                 <option key={c.teacher.id} value={c.teacher.id}>
-                                  {c.teacher.name} ({c.teacher.initials}) · Load {c.workload.totalWeeklyLoad}/{c.workload.weeklyMax} {c.isSameSubject ? '★ একই বিষয়' : c.isSameDepartment ? '◆ একই বিভাগ' : '✓ ফ্রি'}
+                                  {c.teacher.name} ({c.teacher.initials}) · {isRowGapFiltered ? `${c.gapAnalysis.gapCategoryLabel} (${c.gapAnalysis.gapBlockRangeLabel}) · ` : ''}Load {c.workload.totalWeeklyLoad}/{c.workload.weeklyMax} {c.isSameSubject ? '★ একই বিষয়' : c.isSameDepartment ? '◆ একই বিভাগ' : '✓ ফ্রি'}
                                 </option>
                               ))}
                             </select>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAutoSuggestModalForSlot(slot)}
+                                title={`${BENGALI_DAY_NAMES[slot.day] || slot.day} ${slot.periodLabel}-এ ফ্রি ও দৈনিক প্রক্সি সীমার মধ্যে থাকা শিক্ষকদের তালিকা দেখুন`}
+                                className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                                  autoSuggestModalTarget?.kind === 'slot' &&
+                                  autoSuggestModalTarget.slotKey === slot.slotKey
+                                    ? 'bg-[#145343] text-white shadow-2xs ring-1 ring-emerald-400/50'
+                                    : 'bg-[#eef5f2] dark:bg-emerald-950/60 text-[#145343] dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800 hover:bg-[#e1efe9] dark:hover:bg-emerald-900/60'
+                                }`}
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>Auto-Suggest Substitute</span>
+                                <span className="font-mono tabular-nums text-[10px] opacity-85">
+                                  ({slotCandidates.freeCandidates.length})
+                                </span>
+                              </button>
+
                               {saved && (
                                 <select
                                   value={saved.status}
@@ -1560,11 +2019,11 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                                 onClick={() => setFocusedSlotKey(slot.slotKey)}
                                 className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
                                   isFocused
-                                    ? 'bg-[#145343] text-white'
+                                    ? 'bg-stone-800 dark:bg-slate-200 text-white dark:text-slate-900'
                                     : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-200 hover:bg-stone-200'
                                 }`}
                               >
-                                {isFocused ? 'সাজেশন খোলা' : 'বিস্তারিত সাজেশন'}
+                                {isFocused ? 'সাজেশন খোলা' : 'বিস্তারিত'}
                               </button>
                             </div>
                           </div>
@@ -1671,24 +2130,58 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                 <div className="p-3.5 sm:p-4 space-y-4">
                   {/* Available / Free Teachers List */}
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                      <span>উপলব্ধ ফ্রি শিক্ষক ({focusedSlotEvaluation.freeCandidates.length} জন)</span>
-                      <span className="text-[10px] font-normal text-stone-500">
-                        {suggestionSortMode === 'gap_fit'
-                          ? 'Teaching Gap Ranked'
-                          : suggestionSortMode === 'lowest_load'
-                          ? 'Lowest Load Ranked'
-                          : 'Subject + Load Ranked'}
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex-wrap">
+                      <span>
+                        {isFocusedSlotGapFiltered
+                          ? `টিচিং গ্যাপ শিক্ষক (${displayedFocusedCandidates.length} জন)`
+                          : `উপলব্ধ ফ্রি শিক্ষক (${focusedSlotEvaluation.freeCandidates.length} জন)`}
                       </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSlotAutoSuggest(focusedSlot)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                            isFocusedSlotGapFiltered
+                              ? 'bg-[#145343] text-white'
+                              : 'bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {isFocusedSlotGapFiltered
+                            ? `সব ফ্রি দেখুন (${focusedSlotEvaluation.freeCandidates.length})`
+                            : `শুধু টিচিং গ্যাপ (${focusedSlotActiveGapCandidates.length})`}
+                        </button>
+                      </div>
                     </div>
 
-                    {focusedSlotEvaluation.freeCandidates.length === 0 ? (
-                      <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200">
-                        এই পিরিয়ডে কোনো যোগ্য ফ্রি শিক্ষক অবসর নেই। নিচের ব্যস্ত/মুক্ত শিক্ষকদের তালিকা দেখুন।
+                    {isFocusedSlotGapFiltered && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-[#eef5f2] dark:bg-emerald-950/45 border border-[#bfd5cc] dark:border-emerald-800/70 text-[11px] text-[#145343] dark:text-emerald-300 flex items-center justify-between gap-2">
+                        <span>
+                          <strong>{BENGALI_DAY_NAMES[focusedSlot.day] || focusedSlot.day}</strong> ·{' '}
+                          {focusedSlot.periodLabel}-এ চলমান টিচিং গ্যাপ অনুযায়ী ফিল্টারকৃত।
+                        </span>
+                      </div>
+                    )}
+
+                    {displayedFocusedCandidates.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+                        <div>
+                          {isFocusedSlotGapFiltered
+                            ? 'এই দিন ও পিরিয়ডে কোনো শিক্ষকের চলমান টিচিং গ্যাপ নেই (অন্যান্য ফ্রি শিক্ষক দেখতে নিচের বাটনে ক্লিক করুন)।'
+                            : 'এই পিরিয়ডে কোনো যোগ্য ফ্রি শিক্ষক অবসর নেই। নিচের ব্যস্ত/মুক্ত শিক্ষকদের তালিকা দেখুন।'}
+                        </div>
+                        {isFocusedSlotGapFiltered && focusedSlotEvaluation.freeCandidates.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSlotAutoSuggest(focusedSlot)}
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-800 dark:text-rose-200"
+                          >
+                            সব {focusedSlotEvaluation.freeCandidates.length} জন ফ্রি শিক্ষক দেখান
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                        {focusedSlotEvaluation.freeCandidates.map(candidate => {
+                        {displayedFocusedCandidates.map(candidate => {
                           const isCurrentlyAssigned =
                             focusedSlot.savedLog?.proxyTeacherId === candidate.teacher.id;
                           const hasWarning = candidate.limitEval.requiresOverride;
@@ -1867,6 +2360,242 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Current-Month Per-Teacher Proxy Summary Card Section */}
+          <section
+            aria-label="চলতি মাসের শিক্ষক-ভিত্তিক প্রক্সি সামারি"
+            className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 shadow-2xs overflow-hidden"
+          >
+            {/* Header & Aggregate Metrics */}
+            <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800/70 flex items-center justify-center text-[#145343] dark:text-emerald-300 shrink-0 mt-0.5">
+                  <BarChart3 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white">
+                    মাসিক শিক্ষক-ভিত্তিক প্রক্সি সামারি ({monthlyTeacherProxySummary.monthLabel})
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                    {monthlySummaryMonthMode === 'selected' && selectedMonthKey !== currentMonthKey
+                      ? 'নির্বাচিত তারিখের মাসে'
+                      : 'চলতি মাসে'}{' '}
+                    প্রতিটি শিক্ষকের নামে মোট নির্ধারিত প্রক্সি ক্লাসের সংখ্যা (বাতিল লগ বাদে)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+                {selectedMonthKey !== currentMonthKey && (
+                  <div className="inline-flex rounded-xl bg-stone-100 dark:bg-slate-800/80 p-0.5 border border-stone-200 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => setMonthlySummaryMonthMode('current')}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors ${
+                        monthlySummaryMonthMode === 'current'
+                          ? 'bg-[#145343] text-white'
+                          : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                      }`}
+                    >
+                      চলতি মাস ({currentMonthKey})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMonthlySummaryMonthMode('selected')}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors ${
+                        monthlySummaryMonthMode === 'selected'
+                          ? 'bg-[#145343] text-white'
+                          : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                      }`}
+                    >
+                      নির্বাচিত ({selectedMonthKey})
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center divide-x divide-stone-200 dark:divide-slate-800 font-mono tabular-nums">
+                  <div className="pr-3 sm:pr-4">
+                    <div className="text-[10px] font-sans font-semibold text-stone-500 dark:text-slate-400">
+                      মোট প্রক্সি
+                    </div>
+                    <div className="text-base sm:text-lg font-extrabold text-[#145343] dark:text-emerald-400">
+                      {monthlyTeacherProxySummary.monthTotalProxies}
+                    </div>
+                  </div>
+                  <div className="px-3 sm:px-4">
+                    <div className="text-[10px] font-sans font-semibold text-stone-500 dark:text-slate-400">
+                      সম্পন্ন
+                    </div>
+                    <div className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-white">
+                      {monthlyTeacherProxySummary.monthCompletedProxies}
+                    </div>
+                  </div>
+                  <div className="pl-3 sm:pl-4">
+                    <div className="text-[10px] font-sans font-semibold text-stone-500 dark:text-slate-400">
+                      প্রক্সি শিক্ষক
+                    </div>
+                    <div className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-white">
+                      {monthlyTeacherProxySummary.activeTeacherCount}
+                      <span className="text-xs font-semibold text-stone-400 dark:text-slate-500">
+                        /{monthlyTeacherProxySummary.totalTeacherCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Filter & Search Toolbar */}
+            <div className="px-4 sm:px-5 py-2.5 bg-[#f7f5f0]/80 dark:bg-[#08101a]/75 border-y border-stone-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={monthlySummarySearch}
+                  onChange={e => setMonthlySummarySearch(e.target.value)}
+                  placeholder="শিক্ষকের নাম বা ইনিশিয়াল খুঁজুন..."
+                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                />
+                {monthlySummarySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthlySummarySearch('')}
+                    aria-label="খোঁজা পরিষ্কার করুন"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 dark:hover:text-slate-200"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMonthlySummaryFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                    monthlySummaryFilter === 'all'
+                      ? 'bg-[#145343] text-white'
+                      : 'bg-white dark:bg-slate-900 text-stone-600 dark:text-slate-300 border border-stone-200 dark:border-slate-700 hover:bg-stone-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  সকল শিক্ষক ({monthlyTeacherProxySummary.totalTeacherCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonthlySummaryFilter('active')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                    monthlySummaryFilter === 'active'
+                      ? 'bg-[#145343] text-white'
+                      : 'bg-white dark:bg-slate-900 text-stone-600 dark:text-slate-300 border border-stone-200 dark:border-slate-700 hover:bg-stone-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  প্রক্সি পেয়েছেন ({monthlyTeacherProxySummary.activeTeacherCount})
+                </button>
+              </div>
+            </div>
+
+            {/* Per-Teacher Summary Grid (Hairline Matrix inside Summary Card) */}
+            {monthlyTeacherProxySummary.filteredRows.length === 0 ? (
+              <div className="py-10 px-4 text-center text-xs text-stone-500 dark:text-slate-400">
+                {monthlyTeacherProxySummary.monthTotalProxies === 0 &&
+                monthlySummaryFilter === 'active'
+                  ? `${monthlyTeacherProxySummary.monthLabel} মাসে এখনো কোনো প্রক্সি ক্লাস নির্ধারিত হয়নি।`
+                  : 'খোঁজার শর্ত অনুযায়ী কোনো শিক্ষক পাওয়া যায়নি।'}
+              </div>
+            ) : (
+              <div
+                className={`grid gap-px bg-stone-200/80 dark:bg-slate-800/85 ${
+                  isMobileView
+                    ? 'grid-cols-1'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                }`}
+              >
+                {monthlyTeacherProxySummary.filteredRows.map(row => {
+                  const pct =
+                    monthlyTeacherProxySummary.maxTeacherCount > 0
+                      ? Math.round(
+                          (row.totalCount / monthlyTeacherProxySummary.maxTeacherCount) * 100
+                        )
+                      : 0;
+                  return (
+                    <div
+                      key={row.teacher.id}
+                      className="bg-white/95 dark:bg-[#0c1420]/95 px-3.5 py-3 flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-md flex items-center justify-center text-[11px] font-mono font-bold shrink-0 ${
+                              row.totalCount > 0
+                                ? 'bg-[#eef5f2] dark:bg-emerald-950/70 text-[#145343] dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800/70'
+                                : 'bg-stone-100 dark:bg-slate-800/90 text-stone-500 dark:text-slate-400 border border-stone-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {row.teacher.initials}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-stone-900 dark:text-white truncate">
+                              {row.teacher.name}
+                            </div>
+                            <div className="text-[10px] text-stone-500 dark:text-slate-400 truncate">
+                              {row.isExempt
+                                ? 'প্রক্সি মুক্ত (Exempt)'
+                                : row.teacher.designation || 'সহকারী শিক্ষক'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <div
+                            className={`text-xl leading-none font-mono font-extrabold tabular-nums ${
+                              row.totalCount > 0
+                                ? 'text-[#145343] dark:text-emerald-400'
+                                : 'text-stone-300 dark:text-slate-600'
+                            }`}
+                          >
+                            {row.totalCount}
+                          </div>
+                          <div className="text-[10px] text-stone-400 dark:text-slate-500 mt-0.5">
+                            ক্লাস
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="w-full h-[3px] rounded-full bg-stone-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-[#145343] dark:bg-emerald-500 transition-all duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-stone-500 dark:text-slate-400">
+                          {row.totalCount > 0 ? (
+                            <>
+                              <span>
+                                সম্পন্ন:{' '}
+                                <strong className="text-stone-700 dark:text-slate-200">
+                                  {row.completedCount}
+                                </strong>
+                                {' · '}নির্ধারিত:{' '}
+                                <strong className="text-stone-700 dark:text-slate-200">
+                                  {row.assignedCount}
+                                </strong>
+                              </span>
+                              <span>{row.distinctDays} দিন</span>
+                            </>
+                          ) : (
+                            <span className="font-sans text-stone-400 dark:text-slate-500">
+                              এই মাসে প্রক্সি নেই
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -2742,55 +3471,75 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
               </div>
             ) : isMobileView ? (
               <div className="divide-y divide-stone-100 dark:divide-slate-800">
-                {filteredReportLogs.map(log => (
-                  <div key={log.id} className="p-3.5 space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-stone-900 dark:text-white">
-                        {log.date} · {log.periodLabel}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_BADGE_MAP[log.status].cls}`}>
-                        {log.status}
-                      </span>
-                    </div>
-                    <div className="font-semibold text-[#145343] dark:text-emerald-400">
-                      {log.className} ({log.sectionName}) · {log.subjectName}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-rose-700 dark:text-rose-400">অনুপস্থিত: {log.absentTeacherName}</span>
-                      <span className="font-bold text-stone-900 dark:text-white">প্রক্সি: {log.proxyTeacherName}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <select
-                        value={log.status}
-                        onChange={e =>
-                          void onUpdateProxyStatus(
-                            log.id,
-                            e.target.value as ProxyLogStatus,
-                            `প্রক্সি স্ট্যাটাস (${log.date} P${log.periodIndex}): ${log.proxyTeacherName} → ${e.target.value}`
-                          )
-                        }
-                        className="px-2 py-1 text-[11px] rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-                      >
-                        <option value="assigned">Assigned</option>
-                        <option value="completed">Completed</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
+                {filteredReportLogs.map(log => {
+                  const isAutoSuggestActive =
+                    autoSuggestModalTarget?.kind === 'log' &&
+                    autoSuggestModalTarget.logId === log.id;
+                  return (
+                    <div key={log.id} className="p-3.5 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-stone-900 dark:text-white">
+                          {log.date} · {log.periodLabel}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_BADGE_MAP[log.status].cls}`}>
+                          {log.status}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-[#145343] dark:text-emerald-400">
+                        {log.className} ({log.sectionName}) · {log.subjectName}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-rose-700 dark:text-rose-400">অনুপস্থিত: {log.absentTeacherName}</span>
+                        <span className="font-bold text-stone-900 dark:text-white">প্রক্সি: {log.proxyTeacherName}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={log.status}
+                            onChange={e =>
+                              void onUpdateProxyStatus(
+                                log.id,
+                                e.target.value as ProxyLogStatus,
+                                `প্রক্সি স্ট্যাটাস (${log.date} P${log.periodIndex}): ${log.proxyTeacherName} → ${e.target.value}`
+                              )
+                            }
+                            className="px-2 py-1 text-[11px] rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                          >
+                            <option value="assigned">Assigned</option>
+                            <option value="completed">Completed</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
 
-                      <button
-                        type="button"
-                        onClick={() => setPendingDeleteLog(log)}
-                        className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-[11px] font-bold flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        মুছুন
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAutoSuggestModalForLog(log)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                              isAutoSuggestActive
+                                ? 'bg-[#145343] text-white'
+                                : 'bg-[#eef5f2] dark:bg-emerald-950/60 text-[#145343] dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800'
+                            }`}
+                          >
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                            <span>Auto-Suggest Substitute</span>
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteLog(log)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          মুছুন
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[920px]">
+                <table className="w-full text-left border-collapse min-w-[980px]">
                   <thead>
                     <tr className="bg-stone-50 dark:bg-slate-800/60 border-b border-stone-200 dark:border-slate-800 text-xs text-stone-600 dark:text-slate-300">
                       <th className="py-3 px-3.5 font-semibold">তারিখ ও বার</th>
@@ -2804,72 +3553,99 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100 dark:divide-slate-800 text-xs">
-                    {filteredReportLogs.map(log => (
-                      <tr key={log.id} className="hover:bg-stone-50/80 dark:hover:bg-slate-800/40">
-                        <td className="py-2.5 px-3.5 whitespace-nowrap">
-                          <div className="font-mono font-bold text-stone-900 dark:text-white">{log.date}</div>
-                          <div className="text-[11px] text-stone-500">{BENGALI_DAY_NAMES[log.day] || log.day}</div>
-                        </td>
-                        <td className="py-2.5 px-3.5 whitespace-nowrap">
-                          <div className="font-semibold text-stone-800 dark:text-slate-200">{log.periodLabel}</div>
-                          <div className="text-[11px] font-mono text-stone-400">{log.periodTime}</div>
-                        </td>
-                        <td className="py-2.5 px-3.5">
-                          <div className="font-bold text-[#145343] dark:text-emerald-400">
-                            {log.className} ({log.sectionName})
-                          </div>
-                          <div className="text-[11px] text-stone-600 dark:text-slate-300">{log.subjectName}</div>
-                        </td>
-                        <td className="py-2.5 px-3.5 text-rose-700 dark:text-rose-400 font-medium">
-                          {log.absentTeacherName}
-                        </td>
-                        <td className="py-2.5 px-3.5">
-                          <div className="font-bold text-stone-900 dark:text-white">{log.proxyTeacherName}</div>
-                          {log.overriddenWarning && (
-                            <div className="text-[10px] text-amber-700 dark:text-amber-300 max-w-[200px] truncate" title={log.overriddenWarning}>
-                              Override: {log.overriddenWarning}
+                    {filteredReportLogs.map(log => {
+                      const isAutoSuggestActive =
+                        autoSuggestModalTarget?.kind === 'log' &&
+                        autoSuggestModalTarget.logId === log.id;
+                      return (
+                        <tr
+                          key={log.id}
+                          className={`transition-colors ${
+                            isAutoSuggestActive
+                              ? 'bg-[#eef5f2]/65 dark:bg-emerald-950/30'
+                              : 'hover:bg-stone-50/80 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3.5 whitespace-nowrap">
+                            <div className="font-mono font-bold text-stone-900 dark:text-white">{log.date}</div>
+                            <div className="text-[11px] text-stone-500">{BENGALI_DAY_NAMES[log.day] || log.day}</div>
+                          </td>
+                          <td className="py-2.5 px-3.5 whitespace-nowrap">
+                            <div className="font-semibold text-stone-800 dark:text-slate-200">{log.periodLabel}</div>
+                            <div className="text-[11px] font-mono text-stone-400">{log.periodTime}</div>
+                          </td>
+                          <td className="py-2.5 px-3.5">
+                            <div className="font-bold text-[#145343] dark:text-emerald-400">
+                              {log.className} ({log.sectionName})
                             </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-[11px] text-stone-600 dark:text-slate-400">
-                          <div>{log.assignedByName}</div>
-                          <div className="font-mono text-[10px] opacity-75">{log.assignedByEmail}</div>
-                        </td>
-                        <td className="py-2.5 px-3.5">
-                          <select
-                            value={log.status}
-                            onChange={e =>
-                              void onUpdateProxyStatus(
-                                log.id,
-                                e.target.value as ProxyLogStatus,
-                                `প্রক্সি স্ট্যাটাস (${log.date} P${log.periodIndex}): ${log.proxyTeacherName} → ${e.target.value}`
-                              )
-                            }
-                            className={`px-2 py-1 text-[11px] font-bold rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 ${
-                              log.status === 'cancelled'
-                                ? 'text-stone-400'
-                                : log.status === 'completed'
-                                ? 'text-emerald-700 dark:text-emerald-300'
-                                : 'text-[#145343] dark:text-emerald-300'
-                            }`}
-                          >
-                            <option value="assigned">Assigned</option>
-                            <option value="completed">Completed</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
-                        </td>
-                        <td className="py-2.5 px-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteLog(log)}
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                            title="লগ থেকে মুছুন"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                            <div className="text-[11px] text-stone-600 dark:text-slate-300">{log.subjectName}</div>
+                          </td>
+                          <td className="py-2.5 px-3.5 text-rose-700 dark:text-rose-400 font-medium">
+                            {log.absentTeacherName}
+                          </td>
+                          <td className="py-2.5 px-3.5">
+                            <div className="font-bold text-stone-900 dark:text-white">{log.proxyTeacherName}</div>
+                            {log.overriddenWarning && (
+                              <div className="text-[10px] text-amber-700 dark:text-amber-300 max-w-[200px] truncate" title={log.overriddenWarning}>
+                                Override: {log.overriddenWarning}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-[11px] text-stone-600 dark:text-slate-400">
+                            <div>{log.assignedByName}</div>
+                            <div className="font-mono text-[10px] opacity-75">{log.assignedByEmail}</div>
+                          </td>
+                          <td className="py-2.5 px-3.5">
+                            <select
+                              value={log.status}
+                              onChange={e =>
+                                void onUpdateProxyStatus(
+                                  log.id,
+                                  e.target.value as ProxyLogStatus,
+                                  `প্রক্সি স্ট্যাটাস (${log.date} P${log.periodIndex}): ${log.proxyTeacherName} → ${e.target.value}`
+                                )
+                              }
+                              className={`px-2 py-1 text-[11px] font-bold rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 ${
+                                log.status === 'cancelled'
+                                  ? 'text-stone-400'
+                                  : log.status === 'completed'
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : 'text-[#145343] dark:text-emerald-300'
+                              }`}
+                            >
+                              <option value="assigned">Assigned</option>
+                              <option value="completed">Completed</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAutoSuggestModalForLog(log)}
+                                title={`${BENGALI_DAY_NAMES[log.day] || log.day} ${log.periodLabel}-এ ফ্রি ও দৈনিক প্রক্সি সীমার মধ্যে থাকা শিক্ষকদের তালিকা দেখুন`}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                                  isAutoSuggestActive
+                                    ? 'bg-[#145343] text-white shadow-2xs'
+                                    : 'bg-[#eef5f2] dark:bg-emerald-950/60 text-[#145343] dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800 hover:bg-[#e1efe9] dark:hover:bg-emerald-900/60'
+                                }`}
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>Auto-Suggest Substitute</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteLog(log)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                                title="লগ থেকে মুছুন"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -3118,6 +3894,400 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
               >
                 মুছে ফেলুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* =================================================================== */}
+      {/* MODAL 4: AUTO-SUGGEST SUBSTITUTE MODAL                              */}
+      {/* =================================================================== */}
+      {resolvedAutoSuggestData && autoSuggestModalEvaluation && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={e => {
+            if (e.target === e.currentTarget) setAutoSuggestModalTarget(null);
+          }}
+        >
+          <div className="bg-white/95 dark:bg-[#0c1420]/95 backdrop-blur-xl rounded-2xl border border-stone-200/90 dark:border-emerald-500/25 max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-stone-100 dark:border-slate-800 bg-gradient-to-r from-[#145343]/10 via-transparent to-transparent flex items-start justify-between gap-3 shrink-0">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="p-1.5 rounded-lg bg-[#145343] text-white shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </span>
+                  <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white">
+                    Auto-Suggest Substitute — ফ্রি ও যোগ্য শিক্ষক তালিকা
+                  </h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-600 dark:text-slate-300">
+                  <span className="font-mono font-bold text-stone-800 dark:text-slate-100">
+                    {resolvedAutoSuggestData.date}
+                  </span>
+                  <span>·</span>
+                  <span className="font-semibold">
+                    {BENGALI_DAY_NAMES[resolvedAutoSuggestData.day] || resolvedAutoSuggestData.day}
+                  </span>
+                  <span>·</span>
+                  <span className="px-2 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 font-bold text-stone-900 dark:text-white">
+                    {resolvedAutoSuggestData.periodLabel}
+                    {resolvedAutoSuggestData.periodTime ? ` (${resolvedAutoSuggestData.periodTime})` : ''}
+                  </span>
+                  <span>·</span>
+                  <span className="font-bold text-[#145343] dark:text-emerald-400">
+                    {resolvedAutoSuggestData.className} ({resolvedAutoSuggestData.sectionName}) · {resolvedAutoSuggestData.subjectName}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                  <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                    অনুপস্থিত: {resolvedAutoSuggestData.absentTeacherName}
+                  </span>
+                  {resolvedAutoSuggestData.currentProxyTeacherName && (
+                    <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                      · বর্তমান প্রক্সি: {resolvedAutoSuggestData.currentProxyTeacherName}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAutoSuggestModalTarget(null)}
+                aria-label="মোডাল বন্ধ করুন"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filter & Search Bar */}
+            <div className="px-5 py-3 bg-[#f7f5f0]/80 dark:bg-[#08101a]/80 border-b border-stone-200/80 dark:border-slate-800 space-y-2.5 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setModalFilterMode('all_free')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                      modalFilterMode === 'all_free'
+                        ? 'bg-[#145343] text-white shadow-2xs'
+                        : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border border-stone-200 dark:border-slate-700'
+                    }`}
+                  >
+                    সকল ফ্রি ({autoSuggestModalEvaluation.freeCandidates.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalFilterMode('active_gaps')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                      modalFilterMode === 'active_gaps'
+                        ? 'bg-[#145343] text-white shadow-2xs'
+                        : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border border-stone-200 dark:border-slate-700'
+                    }`}
+                  >
+                    টিচিং গ্যাপ ({autoSuggestModalActiveGapCandidates.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalFilterMode('subject_match')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                      modalFilterMode === 'subject_match'
+                        ? 'bg-[#145343] text-white shadow-2xs'
+                        : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border border-stone-200 dark:border-slate-700'
+                    }`}
+                  >
+                    একই বিষয়/বিভাগ ({autoSuggestModalSubjectMatchCandidates.length})
+                  </button>
+                </div>
+
+                <div className="relative w-full sm:w-60">
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={modalSearch}
+                    onChange={e => setModalSearch(e.target.value)}
+                    placeholder="শিক্ষকের নাম বা বিষয় খুঁজুন..."
+                    className="w-full pl-8 pr-7 py-1.5 text-xs bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                  />
+                  {modalSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setModalSearch('')}
+                      aria-label="খোঁজা পরিষ্কার করুন"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 dark:hover:text-slate-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-slate-400">
+                <span>
+                  এই দিন ও পিরিয়ডে কোনো নিয়মিত ক্লাস নেই এবং দৈনিক সর্বোচ্চ ১টি প্রক্সি সীমা অতিক্রম করেননি — প্রাপ্যতা (Availability) অনুযায়ী সাজানো।
+                </span>
+                <span className="font-mono font-bold text-[#145343] dark:text-emerald-300 shrink-0">
+                  {autoSuggestModalDisplayedCandidates.length} জন উপলব্ধ
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+              {modalRuleError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span className="font-semibold">{modalRuleError}</span>
+                </div>
+              )}
+
+              {autoSuggestModalDisplayedCandidates.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-stone-50 dark:bg-slate-800/40 border border-stone-200 dark:border-slate-700 text-center space-y-2.5">
+                  <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
+                  <div className="text-sm font-bold text-stone-800 dark:text-slate-200">
+                    এই শর্তে কোনো ফ্রি শিক্ষক পাওয়া যায়নি
+                  </div>
+                  <p className="text-xs text-stone-500 dark:text-slate-400 max-w-md mx-auto">
+                    {modalFilterMode !== 'all_free' && autoSuggestModalEvaluation.freeCandidates.length > 0
+                      ? `মোট ${autoSuggestModalEvaluation.freeCandidates.length} জন ফ্রি শিক্ষক উপলব্ধ আছেন। "সকল ফ্রি" বাটনে ক্লিক করে সব তালিকা দেখুন।`
+                      : 'এই পিরিয়ডে সকল যোগ্য শিক্ষকের নিয়মিত ক্লাস রয়েছে অথবা দৈনিক প্রক্সি সীমা পূর্ণ হয়েছে।'}
+                  </p>
+                  {modalFilterMode !== 'all_free' && autoSuggestModalEvaluation.freeCandidates.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setModalFilterMode('all_free')}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#145343] text-white text-xs font-bold"
+                    >
+                      সকল ফ্রি শিক্ষক দেখুন ({autoSuggestModalEvaluation.freeCandidates.length})
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {autoSuggestModalDisplayedCandidates.map((candidate, idx) => {
+                    const isCurrent =
+                      resolvedAutoSuggestData.currentProxyTeacherId === candidate.teacher.id;
+                    const hasWarning = candidate.limitEval.requiresOverride;
+                    const isNear = candidate.limitEval.isNearLimit && !hasWarning;
+                    const gap = candidate.gapAnalysis;
+                    const dailyRemaining = Math.max(
+                      0,
+                      candidate.workload.dailyMax - candidate.workload.totalDailyLoad
+                    );
+                    const weeklyRemaining = Math.max(0, candidate.workload.remainingWeeklyCapacity);
+                    const teacherSubjectsText = candidate.teacher.subjectIds
+                      .map(sId => subjectMap.get(sId)?.name)
+                      .filter(Boolean)
+                      .slice(0, 3)
+                      .join(', ');
+
+                    return (
+                      <div
+                        key={candidate.teacher.id}
+                        className={`p-3.5 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-emerald-50/90 dark:bg-emerald-950/45 border-emerald-400 dark:border-emerald-700'
+                            : idx === 0 && !hasWarning
+                            ? 'bg-[#eef5f2]/75 dark:bg-emerald-950/30 border-[#bfd5cc] dark:border-emerald-800'
+                            : 'bg-[#f7f5f0]/60 dark:bg-slate-800/45 border-stone-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                            <span className="font-mono tabular-nums text-[11px] font-bold text-stone-400 dark:text-slate-500">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-bold text-stone-900 dark:text-white text-sm">
+                              {candidate.teacher.name}
+                            </span>
+                            <span className="font-mono text-[11px] text-stone-500 dark:text-slate-400">
+                              ({candidate.teacher.initials})
+                            </span>
+                            {idx === 0 && !hasWarning && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#145343] text-white text-[10px] font-bold">
+                                <Award className="w-3 h-3" /> Top Available
+                              </span>
+                            )}
+                            {candidate.isSameSubject && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 text-[10px] font-bold">
+                                ★ একই বিষয়
+                              </span>
+                            )}
+                            {!candidate.isSameSubject && candidate.isSameDepartment && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-[10px] font-bold">
+                                ◆ একই বিভাগ
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums">
+                            <span className="font-semibold text-[#145343] dark:text-emerald-300">
+                              দৈনিক প্রক্সি: {candidate.workload.proxyDailyPeriods}/1
+                            </span>
+                            <span className="text-stone-300 dark:text-slate-700">|</span>
+                            <span className="text-stone-700 dark:text-slate-300">
+                              আজ বাকি: {dailyRemaining} ({candidate.workload.totalDailyLoad}/{candidate.workload.dailyMax})
+                            </span>
+                            <span className="text-stone-300 dark:text-slate-700">|</span>
+                            <span className="text-stone-700 dark:text-slate-300">
+                              সাপ্তাহিক বাকি: {weeklyRemaining} ({candidate.workload.totalWeeklyLoad}/{candidate.workload.weeklyMax})
+                            </span>
+                            {teacherSubjectsText && (
+                              <>
+                                <span className="text-stone-300 dark:text-slate-700">|</span>
+                                <span className="font-sans text-stone-600 dark:text-slate-300">
+                                  বিষয়: {teacherSubjectsText}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="text-[11px] text-stone-700 dark:text-slate-300">
+                            <span
+                              className={`font-semibold ${
+                                gap.gapCategory === 'optimal_midday_gap'
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : gap.gapCategory === 'open_session_gap'
+                                  ? 'text-[#145343] dark:text-emerald-400'
+                                  : gap.gapCategory === 'tight_bridge_gap'
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-stone-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {gap.gapCategoryLabel}:
+                            </span>{' '}
+                            <span>{gap.gapSummaryLabel}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                            {gap.timeline.map(tp => (
+                              <span
+                                key={tp.periodIndex}
+                                title={`${tp.label}${tp.startTime ? ` (${tp.startTime})` : ''}: ${tp.detail || ''}`}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
+                                  tp.state === 'target_gap'
+                                    ? 'bg-[#145343] dark:bg-emerald-500 text-white dark:text-slate-950 font-bold ring-1 ring-emerald-400/60'
+                                    : tp.state === 'free_gap'
+                                    ? 'border border-dashed border-emerald-500/50 text-[#145343] dark:text-emerald-300'
+                                    : tp.state === 'break'
+                                    ? 'text-amber-700/70 dark:text-amber-400/70'
+                                    : tp.state === 'busy_proxy'
+                                    ? 'bg-amber-100/80 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200'
+                                    : 'bg-stone-200/85 dark:bg-slate-800 text-stone-600 dark:text-slate-400'
+                                }`}
+                              >
+                                {tp.shortLabel}
+                              </span>
+                            ))}
+                          </div>
+
+                          {hasWarning && (
+                            <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              <span>{candidate.limitEval.warnings[0]?.message}</span>
+                            </div>
+                          )}
+                          {isNear && (
+                            <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              সাপ্তাহিক সীমার কাছাকাছি ({candidate.limitEval.projectedWeekly}/{candidate.limitEval.weeklyMax})
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isSaving || isCurrent}
+                          onClick={async () => {
+                            if (resolvedAutoSuggestData.kind === 'slot') {
+                              if (!candidate.limitEval.hasHardClash) {
+                                setAutoSuggestModalTarget(null);
+                              }
+                              await handleAssignCandidate(resolvedAutoSuggestData.slot, candidate);
+                            } else {
+                              await handleAssignReportLogSubstitute(
+                                resolvedAutoSuggestData.log,
+                                candidate
+                              );
+                            }
+                          }}
+                          className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-colors ${
+                            isCurrent
+                              ? 'bg-emerald-600 text-white cursor-default'
+                              : hasWarning
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                              : 'bg-[#145343] hover:bg-[#0f4034] text-white shadow-2xs'
+                          }`}
+                        >
+                          {isCurrent
+                            ? 'বর্তমান প্রক্সি'
+                            : hasWarning
+                            ? 'Override & Assign'
+                            : 'Assign Substitute'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Collapsible Busy / Daily-Limit-Reached Teachers Section */}
+              {autoSuggestModalEvaluation.busyCandidates.length > 0 && (
+                <div className="pt-3 border-t border-stone-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setShowModalBusyTeachers(v => !v)}
+                    className="w-full flex items-center justify-between text-xs font-bold text-stone-600 dark:text-slate-300 py-1"
+                  >
+                    <span>
+                      বাদ পড়া শিক্ষক — ব্যস্ত / দৈনিক প্রক্সি সীমা পূর্ণ / অনুপস্থিত ({autoSuggestModalEvaluation.busyCandidates.length} জন)
+                    </span>
+                    {showModalBusyTeachers ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  {showModalBusyTeachers && (
+                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {autoSuggestModalEvaluation.busyCandidates.map(busy => (
+                        <div
+                          key={busy.teacher.id}
+                          className="px-2.5 py-2 rounded-lg bg-stone-50 dark:bg-slate-800/50 border border-stone-200/80 dark:border-slate-700/70 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="font-semibold text-stone-800 dark:text-slate-200 truncate">
+                            {busy.teacher.name}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                              busy.reasonCode === 'daily_proxy_limit'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                                : busy.reasonCode === 'absent'
+                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200'
+                                : 'bg-stone-200 text-stone-700 dark:bg-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {busy.reason}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3 border-t border-stone-100 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-900/60 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] text-stone-500 dark:text-slate-400">
+                একজন শিক্ষককে দিনে সর্বোচ্চ ১টি প্রক্সি ক্লাস বরাদ্দ করা যাবে।
+              </span>
+              <button
+                type="button"
+                onClick={() => setAutoSuggestModalTarget(null)}
+                className="px-4 py-1.5 rounded-xl bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-stone-800 dark:text-slate-200 text-xs font-bold"
+              >
+                বন্ধ করুন
               </button>
             </div>
           </div>

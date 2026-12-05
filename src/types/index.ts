@@ -269,6 +269,35 @@ export interface LessonPlanEntry {
   updatedByName: string;
 }
 
+export type CalendarTrackColor =
+  | 'blue'
+  | 'olive'
+  | 'red'
+  | 'yellow'
+  | 'purple'
+  | 'green'
+  | 'lavender'
+  | 'neutral';
+
+export interface AcademicCalendarDayOverride {
+  label?: string;
+  color?: CalendarTrackColor;
+  secondaryLabel?: string;
+  secondaryColor?: CalendarTrackColor;
+  dateCellRed?: boolean;
+}
+
+export interface AcademicCalendarDoc {
+  id: string; // e.g. '2026'
+  academicYear: string;
+  institutionTitle: string;
+  offDates: string[]; // Selected YYYY-MM-DD off days excluded from lesson plan scheduling
+  customOverrides: Record<string, AcademicCalendarDayOverride>;
+  updatedAt: any;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
 // 3-Tier Role-Based Access Control (RBAC) & Audit Trail
 export type UserRole = 'super_admin' | 'admin' | 'viewer';
 export type AdminStatus = 'active' | 'paused' | 'blocked';
@@ -300,6 +329,7 @@ export type AuditActionType =
   | 'settings_update'
   | 'annual_plan_update'
   | 'lesson_plan_update'
+  | 'academic_calendar_update'
   | 'proxy_assigned'
   | 'proxy_updated'
   | 'proxy_deleted'
@@ -318,3 +348,5 @@ export interface AuditLogEntry {
   actorRole: 'super_admin' | 'admin';
   timestamp: any;
 }
+
+export type ThemeMood = 'night' | 'icon' | 'classic';

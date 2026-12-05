@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
+  AcademicCalendarDayOverride,
   AnnualSubjectPlan,
   AnnualTopicItem,
   DayOfWeek,
@@ -18,6 +19,7 @@ import {
   ArrowLeft,
   BookOpen,
   CalendarDays,
+  CalendarOff,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -32,6 +34,7 @@ import {
   Loader2,
   Minus,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -42,17 +45,26 @@ import {
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
 import { isPlayOrNursery } from '../services/parallelSubjects';
+import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
 import {
   arrayBufferToBase64,
+  assignDatesToTopicsSkippingOffDays,
   buildAnnualPlanId,
+  collectValidSchoolDates,
   computeAnnualProgress,
+  computeYearlyClassCountForClassSubject,
   DEFAULT_ACADEMIC_WEEKS,
   formatFileSize,
   generateScheduleTopicSlots,
+  getCalendarActiveClassStats,
+  getDefaultAcademicStartDate,
+  getFirstClassStartDateForSubject,
   getLessonPlanFileKind,
-  getWeeklyPeriodsForClassSubject,
+  getRoutineDaysSummaryForSubject,
+  isActiveAcademicClassDate,
   MAX_ANNUAL_CLASSES,
   MAX_TOPICS_PER_PLAN,
+  shiftConflictingTopicDates,
   suggestAnnualClassTotal,
   validateLessonPlanCandidate,
 } from '../services/annualPlanUtils';
@@ -94,6 +106,9 @@ interface AnnualPlanDashboardViewProps {
   onQuickToggleLessonPlanStatus: (plan: LessonPlanEntry, nextStatus: LessonPlanStatus) => Promise<void>;
   onDeleteLessonPlan: (plan: LessonPlanEntry) => Promise<void>;
   onBulkImportLessonPlans: (plans: LessonPlanEntry[]) => Promise<void>;
+  offDates?: string[];
+  calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
+  onOpenAcademicCalendar?: () => void;
 }
 
 interface PendingUploadImportState {
@@ -110,6 +125,9 @@ interface PendingUploadImportState {
   attachArchiveFile: boolean;
   canAttachArchive: boolean;
   archiveValidationError?: string;
+  autoAssignDates: boolean;
+  resetAllDatesFromStart: boolean;
+  importStartDate: string;
 }
 
 const ACCEPTED_PLAN_FILES =
@@ -136,11 +154,25 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   onQuickToggleLessonPlanStatus,
   onDeleteLessonPlan,
   onBulkImportLessonPlans,
+  offDates = [],
+  calendarOverrides = {},
+  onOpenAcademicCalendar,
 }) => {
   const { isMobileView } = useViewMode();
   const [viewMode, setViewMode] = useState<'tracker' | 'syllabus'>('tracker');
   const activeClass = classes.find(c => c.id === selectedClassId) || classes[0];
   const academicYear = settings.academicYear || String(new Date().getFullYear());
+  const offDateSet = useMemo(() => new Set(offDates), [offDates]);
+  const calendarStats = useMemo(
+    () =>
+      getCalendarActiveClassStats({
+        academicYear,
+        offDates,
+        calendarOverrides,
+        workingDays: settings.workingDays as DayOfWeek[],
+      }),
+    [academicYear, offDates, calendarOverrides, settings.workingDays]
+  );
 
   const [academicWeeks, setAcademicWeeks] = useState<number>(DEFAULT_ACADEMIC_WEEKS);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
@@ -173,10 +205,10 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   const [editTopicText, setEditTopicText] = useState('');
   const [editTopicNotes, setEditTopicNotes] = useState('');
 
-  // Auto-generate dated topic rows from weekly timetable
+  // Auto-generate dated topic rows from weekly timetable (skipping Academic Calendar Off-Days)
   const [showSlotGenerator, setShowSlotGenerator] = useState(false);
   const [genStartDate, setGenStartDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
+    getDefaultAcademicStartDate(academicYear, offDates, calendarOverrides)
   );
   const [genCount, setGenCount] = useState<number>(10);
 
@@ -188,6 +220,10 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   const [isApplyingImport, setIsApplyingImport] = useState(false);
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [confirmDeleteFileId, setConfirmDeleteFileId] = useState<string | null>(null);
+  const [topicPreviewModal, setTopicPreviewModal] = useState<{
+    classNumber: number;
+    item: AnnualTopicItem;
+  } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
 
@@ -307,14 +343,25 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     [subjects, classSubjectIds]
   );
 
-  // Build subject summary rows for selected class
+  // Build subject summary rows for selected class using Academic Calendar (blue) + Class Routine
   const subjectRows = useMemo(() => {
     if (!activeClass) return [];
     return classSubjectIds.map(subId => {
       const subject = subjectMap.get(subId)!;
       const plan = planByClassSubject.get(`${activeClass.id}__${subId}`);
-      const weeklyPeriods = getWeeklyPeriodsForClassSubject(activeClass, subId, entries);
-      const suggestedTotal = suggestAnnualClassTotal(activeClass, subId, entries, academicWeeks);
+      const yearlyCount = computeYearlyClassCountForClassSubject({
+        cls: activeClass,
+        subjectId: subId,
+        entries,
+        workingDays: settings.workingDays as DayOfWeek[],
+        academicYear,
+        offDates,
+        calendarOverrides,
+        academicWeeks,
+        calendarStats,
+      });
+      const weeklyPeriods = yearlyCount.weeklyPeriods;
+      const suggestedTotal = Math.max(1, yearlyCount.yearlyTotal);
       const progress = computeAnnualProgress(plan, suggestedTotal);
       const assignedTeachers = teachersBySubjectId.get(subId) || [];
       const filledTopicsCount = (plan?.topics || []).filter(t => t.topic.trim().length > 0).length;
@@ -324,6 +371,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
         plan,
         weeklyPeriods,
         suggestedTotal,
+        yearlyCountSource: yearlyCount.source,
         progress,
         filledTopicsCount,
         assignedTeachers,
@@ -337,7 +385,12 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     subjectMap,
     planByClassSubject,
     entries,
+    settings.workingDays,
+    academicYear,
+    offDates,
+    calendarOverrides,
     academicWeeks,
+    calendarStats,
     teachersBySubjectId,
     routineSubjectSet,
   ]);
@@ -385,6 +438,74 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   const activeRow =
     subjectRows.find(r => r.subjectId === selectedSubjectId) || subjectRows[0] || null;
 
+  const activeOffDayConflictCount = useMemo(() => {
+    if (!activeRow?.plan?.topics) return 0;
+    return activeRow.plan.topics.filter(
+      t =>
+        t.date &&
+        !isActiveAcademicClassDate({
+          dateKey: t.date,
+          offDateSet,
+          calendarOverrides,
+          workingDays: settings.workingDays as DayOfWeek[],
+        })
+    ).length;
+  }, [activeRow, offDateSet, calendarOverrides, settings.workingDays]);
+
+  const activeRoutineSummary = useMemo(() => {
+    if (!activeClass || !activeRow) {
+      return {
+        activeDays: (settings.workingDays as DayOfWeek[]) || [],
+        hasExplicitRoutineEntries: false,
+      };
+    }
+    return getRoutineDaysSummaryForSubject({
+      workingDays: settings.workingDays as DayOfWeek[],
+      entries,
+      classId: activeClass.id,
+      subjectId: activeRow.subjectId,
+      cls: activeClass,
+    });
+  }, [activeClass, activeRow, settings.workingDays, entries]);
+
+  const activeRoutineDaysLabel = useMemo(() => {
+    return activeRoutineSummary.activeDays
+      .map(d => (BENGALI_DAY_NAMES[d] || d).replace('বার', ''))
+      .join(', ');
+  }, [activeRoutineSummary.activeDays]);
+
+  const activeJanFirstClassDate = useMemo(() => {
+    if (!activeClass || !activeRow) {
+      return getDefaultAcademicStartDate(academicYear, offDates, calendarOverrides);
+    }
+    return getFirstClassStartDateForSubject({
+      academicYear,
+      workingDays: settings.workingDays as DayOfWeek[],
+      entries,
+      classId: activeClass.id,
+      subjectId: activeRow.subjectId,
+      offDates,
+      calendarOverrides,
+      cls: activeClass,
+    });
+  }, [activeClass, activeRow, academicYear, settings.workingDays, entries, offDates, calendarOverrides]);
+
+  const activePreJanOrMissingDateCount = useMemo(() => {
+    const topics = activeRow?.plan?.topics || [];
+    if (topics.length === 0) return 0;
+    return topics.filter(
+      t =>
+        !t.date ||
+        t.date < activeJanFirstClassDate ||
+        !isActiveAcademicClassDate({
+          dateKey: t.date,
+          offDateSet,
+          calendarOverrides,
+          workingDays: settings.workingDays as DayOfWeek[],
+        })
+    ).length;
+  }, [activeRow, activeJanFirstClassDate, offDateSet, calendarOverrides, settings.workingDays]);
+
   // Materialize an AnnualSubjectPlan object (from saved cloud doc or fresh draft)
   const buildWorkingPlan = (row: NonNullable<typeof activeRow>): AnnualSubjectPlan => {
     if (row.plan) {
@@ -425,7 +546,8 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     setEditingClassNo(null);
     setConfirmDeleteFileId(null);
     setVisibleSlotLimit(60);
-  }, [activeRow?.subjectId, activeRow?.progress.total, activeRow?.progress.completed, activeClass?.id]);
+    setGenStartDate(activeJanFirstClassDate);
+  }, [activeRow?.subjectId, activeRow?.progress.total, activeRow?.progress.completed, activeClass?.id, activeJanFirstClassDate]);
 
   // Build numbered class rows (`1..N`) merged with saved topics
   const classSlotRows = useMemo(() => {
@@ -689,6 +811,9 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
       subjectId: activeRow.subjectId,
       count: genCount,
       existingTopics: working.topics,
+      offDates,
+      calendarOverrides,
+      cls: activeClass,
     });
     if (generated.length === 0) {
       setLocalError('নতুন কোনো স্লট তৈরি করা যায়নি (সর্বোচ্চ সীমা পূর্ণ অথবা কর্মদিবস নেই)।');
@@ -698,7 +823,91 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     setShowSlotGenerator(false);
     await persistPlanUpdate(
       working,
-      `${activeClass.name} (${activeRow.subject.name}): রুটিন অনুযায়ী ${generated.length}টি ক্লাস তারিখ তৈরি`
+      `${activeClass.name} (${activeRow.subject.name}): অফ-ডে বাদ দিয়ে ${generated.length}টি ক্লাস তারিখ তৈরি`,
+      `নিয়মিত ও একাডেমিক ক্লাস দিন অনুযায়ী (${calendarStats.totalActiveClassDays} সক্রিয় দিন) ${generated.length}টি নতুন ক্লাসের তারিখ বসানো হয়েছে।`
+    );
+  };
+
+  const handleAssignAllSlotDates = async () => {
+    if (!activeRow || readOnly) return;
+    const working = buildWorkingPlan(activeRow);
+    working.topics = assignDatesToTopicsSkippingOffDays({
+      startDate: genStartDate,
+      workingDays: settings.workingDays as DayOfWeek[],
+      entries,
+      classId: activeClass.id,
+      subjectId: activeRow.subjectId,
+      topics: working.topics,
+      targetTotalClasses: working.totalClassesPlanned,
+      offDates,
+      calendarOverrides,
+      overwriteExistingDates: true,
+      cls: activeClass,
+    });
+    setShowSlotGenerator(false);
+    await persistPlanUpdate(
+      working,
+      `${activeClass.name} (${activeRow.subject.name}): সক্রিয় ক্লাস দিন অনুযায়ী (#1–#${working.topics.length}) তারিখ সিঙ্ক`,
+      `একাডেমিক ক্যালেন্ডারের নিয়মিত পাঠদিবস (${calendarStats.totalActiveClassDays} দিন) অনুযায়ী ${working.topics.length}টি ক্লাসে তারিখ বসানো হয়েছে।`
+    );
+  };
+
+  const handleRescheduleActivePlanOffDays = async () => {
+    if (!activeRow || readOnly) return;
+    const working = buildWorkingPlan(activeRow);
+    const { updated, shiftedCount } = shiftConflictingTopicDates({
+      topics: working.topics,
+      startDate: genStartDate,
+      workingDays: settings.workingDays as DayOfWeek[],
+      entries,
+      classId: activeClass.id,
+      subjectId: activeRow.subjectId,
+      offDates,
+      calendarOverrides,
+      cls: activeClass,
+    });
+    if (shiftedCount === 0) {
+      setLocalSuccess('এই বিষয়ের কোনো ক্লাস অফ-ডে বা পরীক্ষা/বন্ধ দিনে পড়েনি।');
+      return;
+    }
+    working.topics = updated;
+    await persistPlanUpdate(
+      working,
+      `${activeClass.name} (${activeRow.subject.name}): সক্রিয় পাঠদিবস অনুযায়ী ${shiftedCount}টি তারিখ পুনঃবিন্যাস`,
+      `${shiftedCount}টি ক্লাসের তারিখ অফ-ডে/বিশেষ দিন বাদ দিয়ে পরবর্তী নিয়মিত ক্লাসের দিনে বসানো হয়েছে।`
+    );
+  };
+
+  const handleSyncDatesFromJanuaryFirstClass = async () => {
+    if (!activeRow || !activeClass || readOnly) return;
+    const working = buildWorkingPlan(activeRow);
+    const janStart = getFirstClassStartDateForSubject({
+      academicYear,
+      workingDays: settings.workingDays as DayOfWeek[],
+      entries,
+      classId: activeClass.id,
+      subjectId: activeRow.subjectId,
+      offDates,
+      calendarOverrides,
+      cls: activeClass,
+    });
+    working.topics = assignDatesToTopicsSkippingOffDays({
+      startDate: janStart,
+      workingDays: settings.workingDays as DayOfWeek[],
+      entries,
+      classId: activeClass.id,
+      subjectId: activeRow.subjectId,
+      topics: working.topics,
+      targetTotalClasses: working.topics.length,
+      offDates,
+      calendarOverrides,
+      overwriteExistingDates: true,
+      cls: activeClass,
+    });
+    await persistPlanUpdate(
+      working,
+      `${activeClass.name} (${activeRow.subject.name}): জানুয়ারির ১ম ক্লাস (${janStart}) থেকে সব তারিখ সিঙ্ক`,
+      `জানুয়ারির ১ম ক্লাস (${janStart}) থেকে ক্যালেন্ডারের নিয়মিত পাঠদিবস অনুযায়ী সব তারিখ বসানো হয়েছে।`
     );
   };
 
@@ -713,11 +922,31 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     );
   };
 
+  const handleApplySuggestedTotalForActive = async () => {
+    if (!activeRow || !activeClass || readOnly) return;
+    const working = buildWorkingPlan(activeRow);
+    const nextTotal = Math.max(1, Math.min(MAX_ANNUAL_CLASSES, activeRow.suggestedTotal));
+    working.totalClassesPlanned = nextTotal;
+    working.completedClasses = Math.min(nextTotal, working.completedClasses || 0);
+    setTotalDraft(String(nextTotal));
+    await persistPlanUpdate(
+      working,
+      `${activeClass.name} (${activeRow.subject.name}): ক্যালেন্ডার ও রুটিন অনুযায়ী মোট ক্লাস ${nextTotal} নির্ধারিত`,
+      `${activeRow.subject.name}: বাৎসরিক মোট ক্লাস সংখ্যা ক্যালেন্ডার ও রুটিন অনুযায়ী ${nextTotal} সেট হয়েছে।`
+    );
+  };
+
   const handleTrackExtraSubject = async () => {
     if (!activeClass || !extraTrackSubjectId || readOnly) return;
     const sub = subjectMap.get(extraTrackSubjectId);
     if (!sub) return;
-    const suggested = suggestAnnualClassTotal(activeClass, extraTrackSubjectId, entries, academicWeeks);
+    const suggested = suggestAnnualClassTotal(activeClass, extraTrackSubjectId, entries, academicWeeks, {
+      academicYear,
+      workingDays: settings.workingDays as DayOfWeek[],
+      offDates,
+      calendarOverrides,
+      calendarStats,
+    });
     const newPlan: AnnualSubjectPlan = {
       id: buildAnnualPlanId(academicYear, activeClass.id, extraTrackSubjectId),
       academicYear,
@@ -773,6 +1002,35 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
         idToken,
       });
 
+      const janFirstClassDate = getFirstClassStartDateForSubject({
+        academicYear,
+        workingDays: settings.workingDays as DayOfWeek[],
+        entries,
+        classId: activeClass.id,
+        subjectId: targetRow.subjectId,
+        offDates,
+        calendarOverrides,
+        cls: activeClass,
+      });
+
+      const sortedParsed = [...parsedResult.items].sort((a, b) => a.classNumber - b.classNumber);
+      const previewDates = collectValidSchoolDates({
+        startDate: janFirstClassDate,
+        workingDays: settings.workingDays as DayOfWeek[],
+        entries,
+        classId: activeClass.id,
+        subjectId: targetRow.subjectId,
+        count: sortedParsed.length,
+        offDates,
+        calendarOverrides,
+        cls: activeClass,
+      });
+
+      const itemsWithJanDates: ParsedAnnualTopicSlot[] = sortedParsed.map((item, idx) => ({
+        ...item,
+        date: previewDates[idx] || item.date,
+      }));
+
       setPendingImport({
         subjectId: targetRow.subjectId,
         subjectName: targetRow.subject.name,
@@ -781,12 +1039,15 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
         file,
         fileKind,
         parseSource: parsedResult.source,
-        items: parsedResult.items,
+        items: itemsWithJanDates,
         warnings: parsedResult.warnings,
         mergeMode: 'merge',
         attachArchiveFile: archiveCheck.ok,
         canAttachArchive: archiveCheck.ok,
         archiveValidationError: archiveCheck.ok ? undefined : archiveCheck.error,
+        autoAssignDates: true,
+        resetAllDatesFromStart: true,
+        importStartDate: janFirstClassDate,
       });
     } catch (err: any) {
       setLocalError(err?.message || 'ফাইলটি পড়ে ক্লাস-ভিত্তিক টপিক আলাদা করা যায়নি।');
@@ -841,7 +1102,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     try {
       const working = buildWorkingPlan(targetRow);
       if (cleanItems.length > 0) {
-        working.topics = mergeParsedTopicsIntoPlan(
+        const mergedTopics = mergeParsedTopicsIntoPlan(
           working.topics,
           cleanItems,
           pendingImport.mergeMode
@@ -853,6 +1114,31 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
         if (highestImportedNo > working.totalClassesPlanned) {
           working.totalClassesPlanned = Math.min(MAX_ANNUAL_CLASSES, highestImportedNo);
         }
+        const fallbackStart = getFirstClassStartDateForSubject({
+          academicYear,
+          workingDays: settings.workingDays as DayOfWeek[],
+          entries,
+          classId: activeClass.id,
+          subjectId: targetRow.subjectId,
+          offDates,
+          calendarOverrides,
+          cls: activeClass,
+        });
+        working.topics = pendingImport.autoAssignDates
+          ? assignDatesToTopicsSkippingOffDays({
+              startDate: pendingImport.importStartDate || fallbackStart,
+              workingDays: settings.workingDays as DayOfWeek[],
+              entries,
+              classId: activeClass.id,
+              subjectId: targetRow.subjectId,
+              topics: mergedTopics,
+              targetTotalClasses: mergedTopics.length,
+              offDates,
+              calendarOverrides,
+              overwriteExistingDates: pendingImport.resetAllDatesFromStart,
+              cls: activeClass,
+            })
+          : mergedTopics;
       }
 
       if (pendingImport.attachArchiveFile && pendingImport.canAttachArchive) {
@@ -1036,21 +1322,39 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <label className="text-[11px] font-semibold text-stone-600 dark:text-slate-300 whitespace-nowrap">
-                    বাৎসরিক কর্মসপ্তাহ:
-                  </label>
-                  <select
-                    aria-label="Academic Weeks Per Year"
-                    value={academicWeeks}
-                    onChange={e => setAcademicWeeks(Number(e.target.value) || DEFAULT_ACADEMIC_WEEKS)}
-                    className="px-2.5 py-1.5 text-xs font-mono font-semibold bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#145343]"
-                  >
-                    <option value={36}>36 Weeks</option>
-                    <option value={40}>40 Weeks</option>
-                    <option value={44}>44 Weeks</option>
-                    <option value={48}>48 Weeks</option>
-                  </select>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="px-2.5 py-1.5 text-[11px] font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/45 border border-[#bfd5cc] dark:border-emerald-800/70 rounded-lg flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                    <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                    <span>নিয়মিত ক্লাস: {calendarStats.totalActiveClassDays} দিন</span>
+                  </div>
+                  {onOpenAcademicCalendar && (
+                    <button
+                      type="button"
+                      onClick={onOpenAcademicCalendar}
+                      className="px-2.5 py-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 border border-rose-200 dark:border-rose-800/70 rounded-lg flex items-center gap-1.5 whitespace-nowrap tabular-nums"
+                    >
+                      <CalendarOff className="w-3.5 h-3.5 shrink-0" />
+                      <span>Academic Calendar (Off: {calendarStats.totalOffDays})</span>
+                    </button>
+                  )}
+                  {!calendarStats.hasCalendarSchedule && (
+                    <>
+                      <label className="text-[11px] font-semibold text-stone-600 dark:text-slate-300 whitespace-nowrap">
+                        বাৎসরিক কর্মসপ্তাহ:
+                      </label>
+                      <select
+                        aria-label="Academic Weeks Per Year"
+                        value={academicWeeks}
+                        onChange={e => setAcademicWeeks(Number(e.target.value) || DEFAULT_ACADEMIC_WEEKS)}
+                        className="px-2.5 py-1.5 text-xs font-mono font-semibold bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                      >
+                        <option value={36}>36 Weeks</option>
+                        <option value={40}>40 Weeks</option>
+                        <option value={44}>44 Weeks</option>
+                        <option value={48}>48 Weeks</option>
+                      </select>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1455,11 +1759,27 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500 dark:text-slate-400">
                               <span className="font-mono tabular-nums">
-                                রুটিন: সপ্তাহে {activeRow.weeklyPeriods} × {academicWeeks} সপ্তাহ ={' '}
+                                ক্যালেন্ডার ({calendarStats.totalActiveClassDays} সক্রিয় দিন) × রুটিন ({activeRow.weeklyPeriods}/সপ্তাহ) ={' '}
                                 <strong className="text-stone-800 dark:text-slate-200">
                                   {activeRow.suggestedTotal}
                                 </strong>{' '}
                                 ক্লাস
+                              </span>
+                              {!readOnly &&
+                                activeRow.plan &&
+                                activeRow.plan.totalClassesPlanned !== activeRow.suggestedTotal && (
+                                  <button
+                                    type="button"
+                                    disabled={isSavingPlan}
+                                    onClick={() => void handleApplySuggestedTotalForActive()}
+                                    className="px-2 py-0.5 text-[10px] font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800 rounded-md hover:bg-[#e1efe9] disabled:opacity-50"
+                                  >
+                                    ক্যালেন্ডার হিসাব ({activeRow.suggestedTotal}) সেট করুন
+                                  </button>
+                                )}
+                              <span className="text-stone-700 dark:text-slate-300 font-medium">
+                                রুটিনের দিন: <strong className="text-[#145343] dark:text-emerald-300">{activeRoutineDaysLabel}</strong>
+                                {' · '}১ম ক্লাস: <span className="font-mono tabular-nums">{activeJanFirstClassDate}</span>
                               </span>
                               {activeRow.assignedTeachers.length > 0 && (
                                 <span className="inline-flex items-center gap-1 text-[#145343] dark:text-emerald-400 font-semibold">
@@ -1603,45 +1923,109 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                           </div>
                         </div>
 
-                        {/* Auto-Generate Scheduled Dates Form */}
-                        {!readOnly && showSlotGenerator && (
-                          <div className="p-3 rounded-lg bg-[#f7f5f0] dark:bg-slate-900 border border-stone-200 dark:border-slate-800 flex flex-wrap items-end gap-2.5">
-                            <div>
-                              <label className="block text-[10px] font-semibold text-stone-600 dark:text-slate-400 mb-1">
-                                শুরুর তারিখ
-                              </label>
-                              <input
-                                type="date"
-                                value={genStartDate}
-                                onChange={e => setGenStartDate(e.target.value)}
-                                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-semibold text-stone-600 dark:text-slate-400 mb-1">
-                                নতুন ক্লাস স্লট সংখ্যা
-                              </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={100}
-                                value={genCount}
-                                onChange={e =>
-                                  setGenCount(
-                                    Math.max(1, Math.min(100, Number(e.target.value) || 10))
-                                  )
-                                }
-                                className="w-24 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white"
-                              />
+                        {/* Auto-Generate Scheduled Dates Form (Automatically skips Academic Calendar Off-Days) */}
+                        {!readOnly && activeOffDayConflictCount > 0 && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-1.5 text-amber-900 dark:text-amber-200 font-semibold">
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <span>
+                                এই বিষয়ের <strong>{activeOffDayConflictCount}টি ক্লাসের তারিখ</strong> ক্যালেন্ডারের অফ-ডেতে পড়েছে।
+                              </span>
                             </div>
                             <button
                               type="button"
                               disabled={isSavingPlan}
-                              onClick={() => void handleGenerateRoutineSlots()}
-                              className="px-3 py-1.5 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] rounded-lg"
+                              onClick={() => void handleRescheduleActivePlanOffDays()}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center gap-1 disabled:opacity-50"
                             >
-                              তারিখ তৈরি করুন
+                              <RefreshCw className="w-3 h-3" />
+                              <span>অফ-ডে বাদ দিয়ে তারিখ ঠিক করুন</span>
                             </button>
+                          </div>
+                        )}
+
+                        {!readOnly && activePreJanOrMissingDateCount > 0 && activeRow.plan && activeRow.plan.topics.length > 0 && (
+                          <div className="p-2.5 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/35 border border-[#bfd5cc] dark:border-emerald-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-1.5 text-[#145343] dark:text-emerald-200 font-semibold">
+                              <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                জানুয়ারির ১ম ক্লাস (<strong>{activeJanFirstClassDate}</strong>) থেকে সব টপিকের তারিখ ধারাবাহিকভাবে সিঙ্ক করতে পারেন।
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isSavingPlan}
+                              onClick={() => void handleSyncDatesFromJanuaryFirstClass()}
+                              className="px-2.5 py-1 rounded-lg bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 text-white font-bold flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <CalendarDays className="w-3 h-3" />
+                              <span>জানুয়ারির ১ম ক্লাস থেকে সিঙ্ক</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {!readOnly && showSlotGenerator && (
+                          <div className="p-3 rounded-lg bg-[#f7f5f0] dark:bg-slate-900 border border-stone-200 dark:border-slate-800 space-y-2.5">
+                            <div className="text-[11px] text-[#145343] dark:text-emerald-300 font-semibold flex items-center justify-between flex-wrap gap-2">
+                              <span>
+                                একাডেমিক ক্যালেন্ডারের {calendarStats.totalActiveClassDays}টি নিয়মিত পাঠদিবস অনুযায়ী (Off-Day/বন্ধ বাদ দিয়ে) তারিখ বসানো হবে।
+                              </span>
+                              {onOpenAcademicCalendar && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenAcademicCalendar}
+                                  className="underline font-bold"
+                                >
+                                  ক্যালেন্ডার সম্পাদনা
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-end gap-2.5">
+                              <div>
+                                <label className="block text-[10px] font-semibold text-stone-600 dark:text-slate-400 mb-1">
+                                  শুরুর তারিখ
+                                </label>
+                                <input
+                                  type="date"
+                                  value={genStartDate}
+                                  onChange={e => setGenStartDate(e.target.value)}
+                                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-stone-600 dark:text-slate-400 mb-1">
+                                  নতুন ক্লাস স্লট সংখ্যা
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={100}
+                                  value={genCount}
+                                  onChange={e =>
+                                    setGenCount(
+                                      Math.max(1, Math.min(100, Number(e.target.value) || 10))
+                                    )
+                                  }
+                                  className="w-24 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isSavingPlan}
+                                onClick={() => void handleGenerateRoutineSlots()}
+                                className="px-3 py-1.5 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] rounded-lg"
+                              >
+                                নতুন তারিখ তৈরি
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSavingPlan}
+                                onClick={() => void handleAssignAllSlotDates()}
+                                className="px-3 py-1.5 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-white dark:bg-slate-800 border border-[#bfd5cc] dark:border-emerald-800 rounded-lg hover:bg-[#eef5f2]"
+                              >
+                                সব {activeRow.progress.total} ক্লাসে তারিখ বসান
+                              </button>
+                            </div>
                           </div>
                         )}
 
@@ -1809,8 +2193,22 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                                               onChange={e => setEditTopicDate(e.target.value)}
                                               className="px-1.5 py-1 text-[11px] bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 rounded text-stone-900 dark:text-white"
                                             />
+                                          ) : item?.date ? (
+                                            <div className="flex flex-col">
+                                              <span>{item.date}</span>
+                                              {!isActiveAcademicClassDate({
+                                                dateKey: item.date,
+                                                offDateSet,
+                                                calendarOverrides,
+                                                workingDays: settings.workingDays as DayOfWeek[],
+                                              }) && (
+                                                <span className="text-[10px] font-sans font-bold text-rose-600 dark:text-rose-400">
+                                                  {offDateSet.has(item.date) ? 'Off-Day (ছুটি)' : 'পরীক্ষা/বিশেষ দিন'}
+                                                </span>
+                                              )}
+                                            </div>
                                           ) : (
-                                            item?.date || '—'
+                                            '—'
                                           )}
                                         </td>
                                         <td className="py-2.5 px-3">
@@ -1835,9 +2233,16 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                                               />
                                             </div>
                                           ) : hasTopic && item ? (
-                                            <div>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setTopicPreviewModal({ classNumber, item })
+                                              }
+                                              title="সম্পূর্ণ টপিক ও এই বিষয়ের সব ক্লাসের পাঠ্যক্রম দেখতে ক্লিক করুন"
+                                              className="w-full text-left group rounded-lg px-1.5 py-1 -mx-1.5 -my-1 hover:bg-[#eef5f2]/75 dark:hover:bg-emerald-950/35 transition-colors focus:outline-none focus:ring-2 focus:ring-[#145343]/40"
+                                            >
                                               <div
-                                                className={`font-semibold ${
+                                                className={`font-semibold group-hover:text-[#145343] dark:group-hover:text-emerald-300 transition-colors ${
                                                   item.isCompleted
                                                     ? 'text-stone-500 dark:text-slate-400 line-through'
                                                     : 'text-stone-900 dark:text-white'
@@ -1846,11 +2251,14 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                                                 {item.topic}
                                               </div>
                                               {item.notes && (
-                                                <div className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5">
+                                                <div className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 line-clamp-2">
                                                   {item.notes}
                                                 </div>
                                               )}
-                                            </div>
+                                              <div className="text-[10px] font-semibold text-[#145343] dark:text-emerald-400 mt-0.5 opacity-85 group-hover:opacity-100">
+                                                সম্পূর্ণ টপিক ও ক্লাস তালিকা দেখুন →
+                                              </div>
+                                            </button>
                                           ) : readOnly ? (
                                             <span className="italic text-stone-400 text-[11px]">
                                               টপিক নির্ধারিত হয়নি
@@ -2308,6 +2716,86 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                     </>
                   )}
 
+                  {/* Auto-Assign Dates From January's 1st Active Class Skipping Calendar Off-Days */}
+                  {pendingImport.items.length > 0 && (
+                    <div className="p-3 rounded-xl border border-[#bfd5cc] dark:border-emerald-800/70 bg-[#eef5f2]/65 dark:bg-emerald-950/30 text-xs space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <label className="flex items-start sm:items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pendingImport.autoAssignDates}
+                            onChange={e =>
+                              setPendingImport(p =>
+                                p ? { ...p, autoAssignDates: e.target.checked } : null
+                              )
+                            }
+                            className="w-4 h-4 mt-0.5 sm:mt-0 accent-[#145343] rounded shrink-0"
+                          />
+                          <span className="text-stone-800 dark:text-slate-100 font-semibold">
+                            রুটিন অনুযায়ী ({activeRoutineDaysLabel}) জানুয়ারির ১ম ক্লাস ({pendingImport.importStartDate}) থেকে ক্যালেন্ডারের নিয়মিত পাঠদিবসে ({calendarStats.totalActiveClassDays} দিন) তারিখ বসান
+                          </span>
+                        </label>
+                        {pendingImport.autoAssignDates && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] text-stone-600 dark:text-slate-300">১ম ক্লাস:</span>
+                            <input
+                              type="date"
+                              value={pendingImport.importStartDate}
+                              onChange={e => {
+                                const nextStart = e.target.value;
+                                setPendingImport(p => {
+                                  if (!p) return null;
+                                  const nextDates = nextStart
+                                    ? collectValidSchoolDates({
+                                        startDate: nextStart,
+                                        workingDays: settings.workingDays as DayOfWeek[],
+                                        entries,
+                                        classId: p.classId,
+                                        subjectId: p.subjectId,
+                                        count: p.items.length,
+                                        offDates,
+                                        calendarOverrides,
+                                        cls: activeClass,
+                                      })
+                                    : [];
+                                  return {
+                                    ...p,
+                                    importStartDate: nextStart,
+                                    items:
+                                      nextDates.length > 0
+                                        ? p.items.map((it, idx) => ({
+                                            ...it,
+                                            date: nextDates[idx] || it.date,
+                                          }))
+                                        : p.items,
+                                  };
+                                });
+                              }}
+                              className="px-2 py-1 text-[11px] font-mono bg-white dark:bg-slate-900 border border-stone-300 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white"
+                            />
+                          </div>
+                        )}
+                      </div>
+                      {pendingImport.autoAssignDates && (
+                        <label className="flex items-center gap-2 cursor-pointer text-[11px] text-stone-700 dark:text-slate-300 pl-6">
+                          <input
+                            type="checkbox"
+                            checked={pendingImport.resetAllDatesFromStart}
+                            onChange={e =>
+                              setPendingImport(p =>
+                                p ? { ...p, resetAllDatesFromStart: e.target.checked } : null
+                              )
+                            }
+                            className="w-3.5 h-3.5 accent-[#145343] rounded shrink-0"
+                          />
+                          <span>
+                            পূর্বের তারিখ পুনঃবিন্যাস করে ক্লাস #1 থেকেই ধারাবাহিক তারিখ সেট করুন
+                          </span>
+                        </label>
+                      )}
+                    </div>
+                  )}
+
                   {/* Attach Archive Checkbox */}
                   <div className="p-3 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 text-xs">
                     {pendingImport.canAttachArchive ? (
@@ -2363,6 +2851,166 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                         ? `সংখ্যা অনুযায়ী ঘরে বসান (${pendingImport.items.length}টি)`
                         : 'মূল ফাইলটি সংযুক্ত করুন'}
                     </span>
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Full Class Topic Reader Modal */}
+        <AnimatePresence>
+          {topicPreviewModal && activeRow && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setTopicPreviewModal(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 14 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                onClick={e => e.stopPropagation()}
+                className="w-full max-w-2xl max-h-[88vh] bg-white/95 dark:bg-[#0c1420]/96 backdrop-blur-xl rounded-2xl border border-stone-200 dark:border-emerald-500/20 shadow-2xl flex flex-col overflow-hidden"
+              >
+                <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-[#f7f5f0]/80 dark:bg-[#08101a]/80">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+                      <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white truncate">
+                        {activeClass?.name} · {activeRow.subject.name} — ক্লাস #{topicPreviewModal.classNumber}
+                      </h3>
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
+                      {topicPreviewModal.item.date
+                        ? `তারিখ: ${topicPreviewModal.item.date}`
+                        : 'তারিখ নির্ধারিত নয়'}
+                      {' · '}রুটিনের দিন: {activeRoutineDaysLabel}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTopicPreviewModal(null)}
+                    aria-label="বন্ধ করুন"
+                    className="p-2 text-stone-400 hover:text-stone-700 dark:hover:text-slate-200 rounded-lg"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                  <div className="p-3.5 rounded-xl bg-[#eef5f2]/75 dark:bg-emerald-950/35 border border-[#bfd5cc] dark:border-emerald-800/60 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-[#145343] dark:text-emerald-300">
+                        নির্বাচিত ক্লাসের সম্পূর্ণ টপিক (#{topicPreviewModal.classNumber})
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          topicPreviewModal.item.isCompleted
+                            ? 'text-[#145343] dark:text-emerald-300'
+                            : 'text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {topicPreviewModal.item.isCompleted ? 'সম্পন্ন' : 'বাকি'}
+                      </span>
+                    </div>
+                    <p className="text-sm sm:text-base font-bold text-stone-900 dark:text-white leading-relaxed">
+                      {topicPreviewModal.item.topic}
+                    </p>
+                    {topicPreviewModal.item.notes && (
+                      <div className="pt-2 border-t border-[#bfd5cc]/70 dark:border-emerald-800/50 text-xs text-stone-700 dark:text-slate-300">
+                        <span className="font-semibold">নোট / বাড়ির কাজ: </span>
+                        {topicPreviewModal.item.notes}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Full ordered class-by-class topic list for this class & subject */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-stone-700 dark:text-slate-300">
+                      <span>এই বিষয়ের সকল ক্লাসের টপিক ({activeRow.filledTopicsCount}টি)</span>
+                      <span className="text-[11px] font-normal text-stone-500 dark:text-slate-400">
+                        যেকোনো ক্লাসে ক্লিক করে বিস্তারিত দেখুন
+                      </span>
+                    </div>
+                    <div className="border border-stone-200 dark:border-slate-800 rounded-xl divide-y divide-stone-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                      {[...(activeRow.plan?.topics || [])]
+                        .filter(t => t.topic.trim().length > 0)
+                        .sort((a, b) => a.classNumber - b.classNumber)
+                        .map(t => {
+                          const isFocused = t.classNumber === topicPreviewModal.classNumber;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() =>
+                                setTopicPreviewModal({ classNumber: t.classNumber, item: t })
+                              }
+                              className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors ${
+                                isFocused
+                                  ? 'bg-[#eef5f2] dark:bg-emerald-950/50'
+                                  : 'hover:bg-stone-50 dark:hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <span className="text-[11px] font-mono font-bold tabular-nums text-[#145343] dark:text-emerald-400 shrink-0 mt-0.5">
+                                #{t.classNumber}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-stone-900 dark:text-white leading-snug">
+                                  {t.topic}
+                                </div>
+                                {t.notes && (
+                                  <div className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5">
+                                    {t.notes}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="text-right shrink-0 text-[10px] font-mono tabular-nums text-stone-500 dark:text-slate-400">
+                                <div>{t.date || '—'}</div>
+                                <div
+                                  className={`font-sans font-semibold ${
+                                    t.isCompleted
+                                      ? 'text-[#145343] dark:text-emerald-400'
+                                      : 'text-amber-700 dark:text-amber-400'
+                                  }`}
+                                >
+                                  {t.isCompleted ? 'সম্পন্ন' : 'বাকি'}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-4 sm:px-5 py-3 border-t border-stone-200 dark:border-slate-800 flex items-center justify-end gap-2 bg-[#f7f5f0]/60 dark:bg-slate-900/60">
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = topicPreviewModal;
+                        setTopicPreviewModal(null);
+                        setEditingClassNo(target.classNumber);
+                        setEditTopicDate(target.item.date || '');
+                        setEditTopicText(target.item.topic || '');
+                        setEditTopicNotes(target.item.notes || '');
+                      }}
+                      className="px-3.5 py-1.5 text-xs font-semibold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800 rounded-lg inline-flex items-center gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>এডিট করুন</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTopicPreviewModal(null)}
+                    className="px-4 py-1.5 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 rounded-lg"
+                  >
+                    বন্ধ করুন
                   </button>
                 </div>
               </motion.div>

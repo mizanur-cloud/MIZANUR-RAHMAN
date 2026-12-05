@@ -162,6 +162,7 @@
             "settings_update",
             "annual_plan_update",
             "lesson_plan_update",
+            "academic_calendar_update",
             "proxy_assigned",
             "proxy_updated",
             "proxy_deleted",
@@ -380,6 +381,31 @@
         "updatedByName"
       ]
     },
+    "AcademicCalendar": {
+      "title": "AcademicCalendar",
+      "description": "School-wide 365-day Academic Calendar with customizable off-days and event overrides (zero PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "institutionTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "offDates": { "type": "array", "items": { "type": "string", "maxLength": 10 } },
+        "customOverrides": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 }
+      },
+      "required": [
+        "id",
+        "academicYear",
+        "institutionTitle",
+        "offDates",
+        "customOverrides",
+        "updatedAt",
+        "updatedByUid",
+        "updatedByName"
+      ]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Read-only connection health check document.",
@@ -431,6 +457,10 @@
     "/lesson_plans/{planId}": {
       "schema": { "$ref": "#/entities/LessonPlan" },
       "description": "Publicly readable Annual Lesson Plan unit/chapter rows editable only by Super Admin and Active Admins."
+    },
+    "/academic_calendars/{calendarId}": {
+      "schema": { "$ref": "#/entities/AcademicCalendar" },
+      "description": "Publicly readable Academic Calendar document keyed by academic year, with Admin-managed Off-Day selections."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

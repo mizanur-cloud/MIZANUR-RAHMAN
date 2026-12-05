@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
+  AcademicCalendarDayOverride,
   AnnualSubjectPlan,
   DayOfWeek,
   LessonPlanEntry,
@@ -13,6 +14,10 @@ import {
   TimetableEntry,
 } from '../types';
 import {
+  ACADEMIC_CALENDAR_2026_MAP,
+  resolveEffectiveCalendarDay,
+} from '../data/academicCalendar2026';
+import {
   Activity,
   ArrowRight,
   ArrowUpRight,
@@ -23,9 +28,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Clock,
   Coffee,
   DoorOpen,
+  FileText,
   Home,
   Pause,
   Play,
@@ -52,6 +59,8 @@ interface LiveDashboardViewProps {
   proxyLogs?: ProxyLogEntry[];
   annualPlans?: AnnualSubjectPlan[];
   lessonPlans?: LessonPlanEntry[];
+  offDates?: string[];
+  calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
   settings: SchoolSettings;
   onSelectClassSection: (classId: string, sectionId: string) => void;
   onSelectTeacher: (teacherId: string) => void;
@@ -196,6 +205,8 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   proxyLogs = [],
   annualPlans = [],
   lessonPlans = [],
+  offDates = [],
+  calendarOverrides,
   settings,
   onSelectClassSection,
   onSelectTeacher,
@@ -222,6 +233,32 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     () => (modalTeacherId ? teachers.find(t => t.id === modalTeacherId) || null : null),
     [modalTeacherId, teachers]
   );
+
+  // Interactive Full Class Topic Reader Modal (triggered by clicking today's topic)
+  const [topicModalTarget, setTopicModalTarget] = useState<{
+    classId: string;
+    sectionId: string;
+    subjectId: string;
+    snapshot: DailyTopicSnapshot;
+  } | null>(null);
+  const [focusedModalClassNo, setFocusedModalClassNo] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!topicModalTarget) {
+      setFocusedModalClassNo(null);
+      return;
+    }
+    setFocusedModalClassNo(topicModalTarget.snapshot.classNumber ?? null);
+  }, [topicModalTarget]);
+
+  useEffect(() => {
+    if (!topicModalTarget) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTopicModalTarget(null);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [topicModalTarget]);
 
   // Build ordered Class 1 -> Class 10 Spotlight playlist (all sections sequentially)
   const spotlightPlaylist = useMemo<SpotlightPlaylistItem[]>(() => {
@@ -320,26 +357,80 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     return map;
   }, [lessonPlans]);
 
+  const topicModalContext = useMemo(() => {
+    if (!topicModalTarget) return null;
+    const cls = classMap.get(topicModalTarget.classId);
+    if (!cls) return null;
+    const section = cls.sections.find(s => s.id === topicModalTarget.sectionId) || cls.sections[0];
+    const subject = subjectMap.get(topicModalTarget.subjectId);
+    const annualPlan = annualPlanMap.get(`${cls.id}__${topicModalTarget.subjectId}`);
+    const filledTopics = [...(annualPlan?.topics || [])]
+      .filter(t => t.topic && t.topic.trim().length > 0)
+      .sort((a, b) => a.classNumber - b.classNumber);
+    const syllabusEntries = [
+      ...(lessonPlanMap.get(
+        `${normalizeLookupName(cls.name)}__${normalizeLookupName(subject?.name || '')}`
+      ) || []),
+    ].sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const activeTopicItem =
+      (focusedModalClassNo !== null
+        ? filledTopics.find(t => t.classNumber === focusedModalClassNo)
+        : undefined) ||
+      (topicModalTarget.snapshot.classNumber !== undefined
+        ? filledTopics.find(t => t.classNumber === topicModalTarget.snapshot.classNumber)
+        : undefined) ||
+      null;
+
+    return {
+      cls,
+      section,
+      subject,
+      annualPlan,
+      filledTopics,
+      syllabusEntries,
+      activeTopicItem,
+      snapshot: topicModalTarget.snapshot,
+    };
+  }, [
+    topicModalTarget,
+    focusedModalClassNo,
+    classMap,
+    subjectMap,
+    annualPlanMap,
+    lessonPlanMap,
+  ]);
+
   const currentDayEnum = JS_DAY_TO_ENUM[now.getDay()];
   const todayDateKey = toLocalDateKey(now);
+  const offDateSet = useMemo(() => new Set(offDates), [offDates]);
+  const isTodayCalendarOffDay = offDateSet.has(todayDateKey);
+  const todayCalendarEventLabel = useMemo(() => {
+    const seed = ACADEMIC_CALENDAR_2026_MAP[todayDateKey];
+    if (!seed) return null;
+    const eff = resolveEffectiveCalendarDay(seed, calendarOverrides?.[todayDateKey]);
+    return eff.secondary?.label || eff.primary.label || null;
+  }, [todayDateKey, calendarOverrides]);
+
   const isTodayWorkingDay = workingDays.includes(currentDayEnum);
+  const isSchoolOpenToday = isTodayWorkingDay && !isTodayCalendarOffDay;
   const nowSecondsSinceMidnight =
     now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
   const nowMinutesFloat = nowSecondsSinceMidnight / 60;
 
   const liveWindow = useMemo(() => {
-    if (!isTodayWorkingDay) return null;
+    if (!isSchoolOpenToday) return null;
     return (
       parsedWindows.find(
         w => nowMinutesFloat >= w.startMinutes && nowMinutesFloat < w.endMinutes
       ) || null
     );
-  }, [isTodayWorkingDay, parsedWindows, nowMinutesFloat]);
+  }, [isSchoolOpenToday, parsedWindows, nowMinutesFloat]);
 
   const nextUpcomingWindow = useMemo(() => {
-    if (!isTodayWorkingDay) return null;
+    if (!isSchoolOpenToday) return null;
     return parsedWindows.find(w => w.startMinutes > nowMinutesFloat) || null;
-  }, [isTodayWorkingDay, parsedWindows, nowMinutesFloat]);
+  }, [isSchoolOpenToday, parsedWindows, nowMinutesFloat]);
 
   const activeDay: DayOfWeek = inspectMode === 'live' ? currentDayEnum : manualDay;
   const activePeriod: PeriodTiming | null = useMemo(() => {
@@ -381,7 +472,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   }, [activePeriod, inspectMode, nextUpcomingWindow, periodTimings]);
 
   const isGlobalBreak = Boolean(activePeriod && (activePeriod.isBreak || activePeriod.isLocked));
-  const isSchoolOffline = inspectMode === 'live' && (!isTodayWorkingDay || !activePeriod);
+  const isSchoolOffline = inspectMode === 'live' && (!isSchoolOpenToday || !activePeriod);
 
   const timingTelemetry = useMemo(() => {
     if (inspectMode === 'manual') {
@@ -399,12 +490,14 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       };
     }
 
-    if (!isTodayWorkingDay) {
+    if (!isTodayWorkingDay || isTodayCalendarOffDay) {
       return {
         state: 'holiday' as const,
         progressPercent: 0,
         countdownFormatted: 'OFF',
-        subLabel: 'সাপ্তাহিক ছুটি',
+        subLabel:
+          todayCalendarEventLabel ||
+          (!isTodayWorkingDay ? 'সাপ্তাহিক ছুটি' : 'একাডেমিক ক্যালেন্ডার ছুটি (Off Day)'),
       };
     }
 
@@ -447,6 +540,8 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     activePeriod,
     activeWindow,
     isTodayWorkingDay,
+    isTodayCalendarOffDay,
+    todayCalendarEventLabel,
     liveWindow,
     nextUpcomingWindow,
     nowSecondsSinceMidnight,
@@ -718,7 +813,12 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
 
   // Stable 5-second interval timer that switches between precomputed filtered class summaries smoothly
   useEffect(() => {
-    if (!isAutoRotating || filteredSpotlightPlaylist.length <= 1 || modalTeacherId !== null) {
+    if (
+      !isAutoRotating ||
+      filteredSpotlightPlaylist.length <= 1 ||
+      modalTeacherId !== null ||
+      topicModalTarget !== null
+    ) {
       return;
     }
 
@@ -735,7 +835,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     }, 5000);
 
     return () => window.clearInterval(rotationTimer);
-  }, [isAutoRotating, filteredSpotlightPlaylist, modalTeacherId, manualJumpToken]);
+  }, [isAutoRotating, filteredSpotlightPlaylist, modalTeacherId, topicModalTarget, manualJumpToken]);
 
   const activePlaylistIndex = useMemo(
     () =>
@@ -1264,34 +1364,85 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                   {summary.currentResolved.map(item => (
                     <div key={`topic-${item.entry.id}`} className="text-xs leading-relaxed">
                       {item.dailyTopic ? (
-                        <div className="space-y-0.5">
-                          <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
-                            {summary.currentResolved.length > 1 && item.subject && (
-                              <span className="font-bold text-[#145343] dark:text-emerald-300">
-                                {item.subject.name}:
+                        interactive ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTopicModalTarget({
+                                classId: summary.cls.id,
+                                sectionId: summary.section.id,
+                                subjectId: item.entry.subjectId,
+                                snapshot: item.dailyTopic!,
+                              })
+                            }
+                            className="w-full text-left rounded-xl p-2 -m-1.5 hover:bg-white/90 dark:hover:bg-slate-800/70 transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#145343]"
+                            title="ক্লিক করে এই ক্লাস ও বিষয়ের পুরো টপিক দেখুন"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-0.5 min-w-0 flex-1">
+                                <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
+                                  {summary.currentResolved.length > 1 && item.subject && (
+                                    <span className="font-bold text-[#145343] dark:text-emerald-300">
+                                      {item.subject.name}:
+                                    </span>
+                                  )}
+                                  {item.dailyTopic.classNumber !== undefined && (
+                                    <span className="font-mono font-bold text-[#9a6e14] dark:text-[#e5b95c] tabular-nums">
+                                      ক্লাস #{item.dailyTopic.classNumber}
+                                    </span>
+                                  )}
+                                  <span className="font-bold text-stone-900 dark:text-white text-[13px] group-hover:text-[#145343] dark:group-hover:text-emerald-300 group-hover:underline underline-offset-2">
+                                    {item.dailyTopic.topic}
+                                  </span>
+                                  <span className="text-[10px] font-semibold text-[#145343]/80 dark:text-emerald-400/80">
+                                    · {item.dailyTopic.sourceLabel}
+                                    {item.dailyTopic.date && !item.dailyTopic.isExactDateMatch
+                                      ? ` (${item.dailyTopic.date})`
+                                      : ''}
+                                  </span>
+                                </div>
+                                {item.dailyTopic.notes && (
+                                  <div className="text-[11px] text-stone-600 dark:text-slate-300">
+                                    নোট/কাজ: {item.dailyTopic.notes}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#145343] dark:text-emerald-400 shrink-0 mt-0.5 opacity-80 group-hover:opacity-100">
+                                <span>পুরো টপিক</span>
+                                <ArrowUpRight className="w-3 h-3" />
                               </span>
-                            )}
-                            {item.dailyTopic.classNumber !== undefined && (
-                              <span className="font-mono font-bold text-[#9a6e14] dark:text-[#e5b95c] tabular-nums">
-                                ক্লাস #{item.dailyTopic.classNumber}
-                              </span>
-                            )}
-                            <span className="font-bold text-stone-900 dark:text-white text-[13px]">
-                              {item.dailyTopic.topic}
-                            </span>
-                            <span className="text-[10px] font-semibold text-[#145343]/80 dark:text-emerald-400/80">
-                              · {item.dailyTopic.sourceLabel}
-                              {item.dailyTopic.date && !item.dailyTopic.isExactDateMatch
-                                ? ` (${item.dailyTopic.date})`
-                                : ''}
-                            </span>
-                          </div>
-                          {item.dailyTopic.notes && (
-                            <div className="text-[11px] text-stone-600 dark:text-slate-300">
-                              নোট/কাজ: {item.dailyTopic.notes}
                             </div>
-                          )}
-                        </div>
+                          </button>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
+                              {summary.currentResolved.length > 1 && item.subject && (
+                                <span className="font-bold text-[#145343] dark:text-emerald-300">
+                                  {item.subject.name}:
+                                </span>
+                              )}
+                              {item.dailyTopic.classNumber !== undefined && (
+                                <span className="font-mono font-bold text-[#9a6e14] dark:text-[#e5b95c] tabular-nums">
+                                  ক্লাস #{item.dailyTopic.classNumber}
+                                </span>
+                              )}
+                              <span className="font-bold text-stone-900 dark:text-white text-[13px]">
+                                {item.dailyTopic.topic}
+                              </span>
+                              <span className="text-[10px] font-semibold text-[#145343]/80 dark:text-emerald-400/80">
+                                · {item.dailyTopic.sourceLabel}
+                                {item.dailyTopic.date && !item.dailyTopic.isExactDateMatch
+                                  ? ` (${item.dailyTopic.date})`
+                                  : ''}
+                              </span>
+                            </div>
+                            {item.dailyTopic.notes && (
+                              <div className="text-[11px] text-stone-600 dark:text-slate-300">
+                                নোট/কাজ: {item.dailyTopic.notes}
+                              </div>
+                            )}
+                          </div>
+                        )
                       ) : (
                         <div className="text-[11px] text-stone-500 dark:text-slate-400">
                           {summary.currentResolved.length > 1 && item.subject
@@ -2454,18 +2605,31 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                                     {resolved.proxyMatch ? ' · বদলি' : ''}
                                   </div>
                                   {resolved.dailyTopic && (
-                                    <div
-                                      title={resolved.dailyTopic.topic}
-                                      className="text-[11px] text-[#145343]/90 dark:text-emerald-300/90 pl-3.5 truncate flex items-center gap-1"
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        setTopicModalTarget({
+                                          classId: cls.id,
+                                          sectionId: item.sectionId,
+                                          subjectId: resolved.entry.subjectId,
+                                          snapshot: resolved.dailyTopic!,
+                                        });
+                                      }}
+                                      title="ক্লিক করে পুরো টপিক ও সকল ক্লাসের পাঠ দেখুন"
+                                      className="w-full text-left text-[11px] text-[#145343]/95 dark:text-emerald-300/95 pl-3.5 pr-1.5 py-1 -my-0.5 rounded-lg hover:bg-[#eef5f2] dark:hover:bg-emerald-950/50 transition-colors flex items-center justify-between gap-1.5 group cursor-pointer"
                                     >
-                                      <BookMarked className="w-3 h-3 shrink-0 text-[#9a6e14] dark:text-[#e5b95c]" />
-                                      <span className="truncate">
-                                        {resolved.dailyTopic.classNumber !== undefined
-                                          ? `ক্লাস #${resolved.dailyTopic.classNumber}: `
-                                          : 'পাঠ: '}
-                                        {resolved.dailyTopic.topic}
+                                      <span className="flex items-center gap-1 min-w-0">
+                                        <BookMarked className="w-3 h-3 shrink-0 text-[#9a6e14] dark:text-[#e5b95c]" />
+                                        <span className="truncate font-medium group-hover:underline underline-offset-2">
+                                          {resolved.dailyTopic.classNumber !== undefined
+                                            ? `ক্লাস #${resolved.dailyTopic.classNumber}: `
+                                            : 'পাঠ: '}
+                                          {resolved.dailyTopic.topic}
+                                        </span>
                                       </span>
-                                    </div>
+                                      <ArrowUpRight className="w-3 h-3 shrink-0 opacity-60 group-hover:opacity-100" />
+                                    </button>
                                   )}
                                 </div>
                               ))}
@@ -2662,6 +2826,248 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
           onClose={() => setModalTeacherId(null)}
           onOpenFullTeacherView={onSelectTeacher}
         />
+
+        {/* Interactive Full Class Topic Reader Modal */}
+        <AnimatePresence>
+          {topicModalContext && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setTopicModalTarget(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 16 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                onClick={e => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-label="পূর্ণ ক্লাস টপিক"
+                className="w-full max-w-2xl max-h-[88vh] bg-white/95 dark:bg-[#0c1420]/96 backdrop-blur-xl rounded-2xl border border-stone-200 dark:border-emerald-500/20 shadow-2xl flex flex-col overflow-hidden"
+              >
+                {/* Modal Header */}
+                <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-[#f7f5f0]/85 dark:bg-[#08101a]/85">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: topicModalContext.subject?.color || '#145343' }}
+                    />
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-white truncate">
+                        {topicModalContext.cls.name}
+                        {topicModalContext.section ? ` (${topicModalContext.section.name})` : ''} —{' '}
+                        {topicModalContext.subject?.name || 'Subject'}
+                      </h3>
+                      <div className="text-[11px] text-stone-500 dark:text-slate-400 flex items-center gap-2 flex-wrap font-mono tabular-nums mt-0.5">
+                        <span>তারিখ: {todayDateKey}</span>
+                        {topicModalContext.filledTopics.length > 0 && (
+                          <span>
+                            · মোট ক্লাস টপিক: {topicModalContext.filledTopics.length}
+                            {topicModalContext.annualPlan?.totalClassesPlanned
+                              ? ` / ${topicModalContext.annualPlan.totalClassesPlanned}`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {topicModalContext.section && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cId = topicModalContext.cls.id;
+                          const sId = topicModalContext.section!.id;
+                          setTopicModalTarget(null);
+                          onSelectClassSection(cId, sId);
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dcebe4] border border-[#bfd5cc] dark:border-emerald-800 rounded-lg hidden sm:inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>রুটিন দেখুন</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setTopicModalTarget(null)}
+                      aria-label="বন্ধ করুন"
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-stone-500 hover:text-stone-900 dark:text-slate-400 dark:hover:text-white hover:bg-stone-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Modal Body */}
+                <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                  {/* Highlighted Full Topic Card */}
+                  <div className="rounded-2xl border border-[#bfd5cc] dark:border-emerald-500/25 bg-[#eef5f2]/70 dark:bg-emerald-950/25 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#145343] dark:text-emerald-300">
+                        <BookMarked className="w-4 h-4 shrink-0" />
+                        <span>
+                          {topicModalContext.activeTopicItem
+                            ? `ক্লাস #${topicModalContext.activeTopicItem.classNumber}-এর পুরো টপিক`
+                            : topicModalContext.snapshot.classNumber !== undefined
+                            ? `ক্লাস #${topicModalContext.snapshot.classNumber}-এর পুরো টপিক`
+                            : topicModalContext.snapshot.sourceLabel}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+                        {(topicModalContext.activeTopicItem?.date || topicModalContext.snapshot.date) && (
+                          <span className="font-bold text-stone-700 dark:text-slate-200">
+                            {topicModalContext.activeTopicItem?.date || topicModalContext.snapshot.date}
+                          </span>
+                        )}
+                        {topicModalContext.activeTopicItem && (
+                          <span
+                            className={`font-sans font-bold ${
+                              topicModalContext.activeTopicItem.isCompleted
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-amber-700 dark:text-[#e5b95c]'
+                            }`}
+                          >
+                            · {topicModalContext.activeTopicItem.isCompleted ? 'সম্পন্ন' : 'চলমান / বাকি'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-white leading-relaxed break-words">
+                      {topicModalContext.activeTopicItem?.topic || topicModalContext.snapshot.topic}
+                    </div>
+
+                    {(topicModalContext.activeTopicItem?.notes || topicModalContext.snapshot.notes) && (
+                      <div className="pt-2 border-t border-[#d6e2dc] dark:border-emerald-500/20 text-xs text-stone-700 dark:text-slate-200 leading-relaxed flex items-start gap-2">
+                        <FileText className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-bold">নোট / বাড়ির কাজ: </span>
+                          <span>
+                            {topicModalContext.activeTopicItem?.notes || topicModalContext.snapshot.notes}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Complete Ordered Class-by-Class Topics for this Class & Subject */}
+                  {topicModalContext.filledTopics.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-stone-700 dark:text-slate-300">
+                        <span>
+                          {topicModalContext.cls.name} ({topicModalContext.subject?.name}) — সকল নির্ধারিত ক্লাস টপিক ({topicModalContext.filledTopics.length}টি)
+                        </span>
+                        <span className="text-[11px] font-normal text-stone-500 dark:text-slate-400">
+                          যেকোনো ক্লাসে ক্লিক করে বিস্তারিত দেখুন
+                        </span>
+                      </div>
+
+                      <div className="rounded-xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden bg-white/80 dark:bg-[#09111c]/80">
+                        {topicModalContext.filledTopics.map(item => {
+                          const isFocusedRow =
+                            (topicModalContext.activeTopicItem?.classNumber ??
+                              topicModalContext.snapshot.classNumber) === item.classNumber;
+                          const isTodayDate = item.date === todayDateKey;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setFocusedModalClassNo(item.classNumber)}
+                              className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start justify-between gap-3 cursor-pointer ${
+                                isFocusedRow
+                                  ? 'bg-[#eef5f2] dark:bg-emerald-950/45'
+                                  : 'hover:bg-stone-50 dark:hover:bg-slate-800/50'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                <span
+                                  className={`font-mono text-[11px] font-bold tabular-nums shrink-0 mt-0.5 ${
+                                    isFocusedRow
+                                      ? 'text-[#145343] dark:text-emerald-300'
+                                      : 'text-stone-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  #{item.classNumber}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-bold text-stone-900 dark:text-white leading-snug break-words">
+                                    {item.topic}
+                                  </div>
+                                  {item.notes && (
+                                    <div className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 break-words">
+                                      {item.notes}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono tabular-nums mt-0.5">
+                                {item.date && (
+                                  <span
+                                    className={
+                                      isTodayDate
+                                        ? 'font-bold text-[#145343] dark:text-emerald-300'
+                                        : 'text-stone-500 dark:text-slate-400'
+                                    }
+                                  >
+                                    {item.date}
+                                  </span>
+                                )}
+                                {item.isCompleted ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Circle className="w-3.5 h-3.5 text-stone-300 dark:text-slate-600" />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Syllabus Chapter List (when general syllabus entries exist) */}
+                  {topicModalContext.syllabusEntries.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-stone-700 dark:text-slate-300">
+                        সাধারণ অধ্যায়ভিত্তিক সিলেবাস ({topicModalContext.syllabusEntries.length}টি অধ্যায়)
+                      </div>
+                      <div className="rounded-xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden bg-white/80 dark:bg-[#09111c]/80">
+                        {topicModalContext.syllabusEntries.map(lp => (
+                          <div key={lp.id} className="px-3.5 py-2.5 space-y-1 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-stone-900 dark:text-white">
+                                {lp.chapterTitle}
+                              </span>
+                              <span className="text-[11px] font-semibold text-[#145343] dark:text-emerald-400 shrink-0">
+                                {lp.monthOrTerm || lp.status}
+                              </span>
+                            </div>
+                            {lp.topics && (
+                              <p className="text-stone-600 dark:text-slate-300 leading-relaxed break-words">
+                                {lp.topics}
+                              </p>
+                            )}
+                            {lp.activities && (
+                              <p className="text-[11px] text-stone-500 dark:text-slate-400 break-words">
+                                কার্যক্রম: {lp.activities}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </MotionConfig>
   );
