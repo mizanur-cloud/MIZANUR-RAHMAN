@@ -268,4 +268,38 @@ html[data-theme-mood='classic'] :is(header, footer, nav[aria-label='Mobile Navig
     size: A4 portrait;
     margin: 12mm;
   }
+
+  @page calendar-landscape {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  .academic-calendar-print-sheet {
+    page: calendar-landscape;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-after: always;
+  }
+
+  .academic-calendar-print-sheet:last-child {
+    page-break-after: auto;
+  }
+
+  .academic-calendar-scroll {
+    overflow: visible !important;
+  }
+
+  .academic-calendar-table {
+    min-width: 0 !important;
+    width: 100% !important;
+    table-layout: fixed !important;
+    font-size: 7.5pt !important;
+  }
+
+  .academic-calendar-table th,
+  .academic-calendar-table td {
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
 }

@@ -10,6 +10,7 @@ import {
   ShadingType,
   Table,
   TableCell,
+  TableLayoutType,
   TableRow,
   TextRun,
   VerticalAlign,
@@ -33,13 +34,15 @@ const CELL_BORDERS = {
 const LANDSCAPE_PAGE_PROPS = {
   page: {
     size: {
+      width: 11906, // A4 short edge (docx swaps width/height when orientation is LANDSCAPE)
+      height: 16838, // A4 long edge
       orientation: PageOrientation.LANDSCAPE,
     },
     margin: {
-      top: 560,
-      bottom: 560,
-      left: 600,
-      right: 600,
+      top: 520,
+      bottom: 520,
+      left: 560,
+      right: 560,
     },
   },
 };
@@ -191,7 +194,7 @@ function buildClassSectionGridTable(
 ): Table {
   const activePeriods = periodTimings.filter(p => !p.isBreak);
   const dayColWidth = 1700;
-  const periodColWidth = Math.floor(12700 / Math.max(1, activePeriods.length));
+  const periodColWidth = Math.floor(13600 / Math.max(1, activePeriods.length));
 
   const headerRow = new TableRow({
     tableHeader: true,
@@ -317,6 +320,8 @@ function buildClassSectionGridTable(
   });
 
   return new Table({
+    layout: TableLayoutType.FIXED,
+    columnWidths: [dayColWidth, ...activePeriods.map(() => periodColWidth)],
     width: { size: dayColWidth + periodColWidth * activePeriods.length, type: WidthType.DXA },
     rows: [headerRow, ...dataRows],
   });
@@ -340,7 +345,7 @@ function buildTeacherGridTable(
   const teacherEntries = entries.filter(e => e.teacherId === teacher.id);
   const activePeriods = periodTimings.filter(p => !p.isBreak);
   const dayColWidth = 1700;
-  const periodColWidth = Math.floor(12700 / Math.max(1, activePeriods.length));
+  const periodColWidth = Math.floor(13600 / Math.max(1, activePeriods.length));
 
   const headerRow = new TableRow({
     tableHeader: true,
@@ -486,6 +491,8 @@ function buildTeacherGridTable(
   });
 
   return new Table({
+    layout: TableLayoutType.FIXED,
+    columnWidths: [dayColWidth, ...activePeriods.map(() => periodColWidth)],
     width: { size: dayColWidth + periodColWidth * activePeriods.length, type: WidthType.DXA },
     rows: [headerRow, ...dataRows],
   });

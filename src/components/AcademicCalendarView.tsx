@@ -35,6 +35,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  Download,
   Edit3,
   Loader2,
   Printer,
@@ -45,6 +46,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import { exportAcademicCalendarPdf } from '../services/exportCalendarPdf';
 
 interface AcademicCalendarViewProps {
   calendar: AcademicCalendarDoc;
@@ -124,6 +126,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncingPlans, setIsSyncingPlans] = useState(false);
   const [isApplyingYearlyCounts, setIsApplyingYearlyCounts] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
 
   // Yearly Subject Class Count Panel Controls
@@ -477,6 +480,20 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     }
   };
 
+  const handleDownloadCalendarPdf = async (quarters: (1 | 2 | 3 | 4)[]) => {
+    setIsExportingPdf(true);
+    try {
+      await exportAcademicCalendarPdf({
+        calendar,
+        quarters,
+        institutionTitle: calendar.institutionTitle || settings.schoolName || 'Icon Dreams School & College, Rangpur',
+        academicYear: activeAcademicYear,
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   const openDayEditor = (effective: AcademicCalendarDaySeed) => {
     if (readOnly) return;
     setEditingDaySeed(effective);
@@ -642,6 +659,30 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>বার্ষিক লেসন প্ল্যানে যান</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isExportingPdf}
+              onClick={() => void handleDownloadCalendarPdf([1, 2, 3, 4])}
+              className="px-3 py-2 text-xs font-bold text-white bg-indigo-700 hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 rounded-xl flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>{selectedQuarter === 'all' ? 'PDF ডাউনলোড (A4)' : 'পূর্ণ বছর PDF (A4)'}</span>
+            </button>
+            {selectedQuarter !== 'all' && (
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={() => void handleDownloadCalendarPdf([selectedQuarter])}
+                className="px-3 py-2 text-xs font-bold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 rounded-xl flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Q{selectedQuarter} PDF (A4)</span>
               </button>
             )}
             <button
@@ -1228,7 +1269,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
             return (
               <section
                 key={`quarter-${quarterNum}`}
-                className="bg-white dark:bg-[#0c1420] rounded-2xl border-2 border-stone-800/80 dark:border-emerald-500/30 overflow-hidden shadow-sm"
+                className="academic-calendar-print-sheet bg-white dark:bg-[#0c1420] rounded-2xl border-2 border-stone-800/80 dark:border-emerald-500/30 overflow-hidden shadow-sm"
               >
                 {/* Authentic School Header inside sheet */}
                 <div className="px-4 py-2.5 bg-white dark:bg-[#08101a] border-b-2 border-stone-800 dark:border-slate-700 flex items-center justify-between gap-3">
@@ -1243,8 +1284,8 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1060px] border-collapse table-fixed">
+                <div className="academic-calendar-scroll overflow-x-auto">
+                  <table className="academic-calendar-table w-full min-w-[1060px] border-collapse table-fixed">
                     <thead>
                       {/* Row 1: Three Month Titles */}
                       <tr className="bg-white dark:bg-[#09121e] border-b-2 border-stone-900 dark:border-slate-600">

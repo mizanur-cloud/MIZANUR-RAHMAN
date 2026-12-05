@@ -2425,16 +2425,15 @@ export default function App() {
           : 'relative min-h-screen text-stone-800 dark:text-slate-100 flex flex-col font-sans transition-colors'
       }
     >
-      {!isMobileView && <AmbientCrestBackground mood={themeMood} />}
+      <AmbientCrestBackground contained={isMobileView} mood={themeMood} />
 
       <div
         className={
           isMobileView
-            ? 'relative w-full md:max-w-[430px] md:mx-auto text-stone-800 dark:text-slate-100 min-h-screen md:min-h-[calc(100vh-2rem)] flex flex-col md:rounded-[2rem] md:border md:border-stone-200/90 md:dark:border-emerald-500/20 md:shadow-2xl md:overflow-x-clip overflow-hidden'
+            ? 'relative z-10 w-full md:max-w-[430px] md:mx-auto text-stone-800 dark:text-slate-100 min-h-screen md:min-h-[calc(100vh-2rem)] flex flex-col md:rounded-[2rem] md:border md:border-stone-200/90 md:dark:border-emerald-500/20 md:shadow-2xl overflow-x-clip'
             : 'relative z-10 flex-1 flex flex-col'
         }
       >
-        {isMobileView && <AmbientCrestBackground contained mood={themeMood} />}
         <div className={isMobileView ? 'relative z-10 flex-1 flex flex-col' : 'flex-1 flex flex-col'}>
       {/* Top 3-Zone Navigation Header */}
       <Navbar

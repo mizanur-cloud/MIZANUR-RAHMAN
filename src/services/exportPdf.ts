@@ -78,6 +78,40 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   return lines;
 }
 
+function drawFittedLine(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  weight: string,
+  startPx: number,
+  minPx: number,
+  color: string,
+  align: CanvasTextAlign = 'center'
+) {
+  let size = startPx;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+
+  while (size > minPx) {
+    ctx.font = `${weight} ${size}px ${CANVAS_FONT_STACK}`;
+    if (ctx.measureText(text).width <= maxWidth) break;
+    size -= 1;
+  }
+  ctx.font = `${weight} ${size}px ${CANVAS_FONT_STACK}`;
+
+  let output = text;
+  if (ctx.measureText(output).width > maxWidth) {
+    while (output.length > 1 && ctx.measureText(`${output}…`).width > maxWidth) {
+      output = output.slice(0, -1);
+    }
+    output = `${output}…`;
+  }
+  ctx.fillText(output, x, y, maxWidth);
+}
+
 /**
  * Renders a high-DPI A4 Landscape Grid page via browser's HarfBuzz text shaper so SutonnyMJ / Bengali conjuncts
  * render identically to on-screen typography inside downloaded PDFs.
@@ -110,30 +144,36 @@ function renderCanvasGridSheetToPdf(
     ctx.drawImage(logoImg, 108, 86, 144, 144);
   }
 
-  // Letterhead
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  ctx.fillStyle = '#145343';
-  ctx.font = `700 44px ${CANVAS_FONT_STACK}`;
-  ctx.fillText(sheet.schoolName.toUpperCase(), W / 2, 118);
-
-  ctx.fillStyle = '#475569';
-  ctx.font = `500 24px ${CANVAS_FONT_STACK}`;
-  ctx.fillText(`Academic Session: ${sheet.academicYear}`, W / 2, 162);
-
-  ctx.fillStyle = '#0F172A';
-  ctx.font = `700 32px ${CANVAS_FONT_STACK}`;
-  ctx.fillText(
+  // Letterhead (constrained to avoid overlapping logo & outer margins)
+  const maxHeaderW = W - 580;
+  drawFittedLine(ctx, sheet.schoolName.toUpperCase(), W / 2, 118, maxHeaderW, '700', 44, 24, '#145343', 'center');
+  drawFittedLine(
+    ctx,
+    `Academic Session: ${sheet.academicYear}`,
+    W / 2,
+    162,
+    maxHeaderW,
+    '500',
+    24,
+    16,
+    '#475569',
+    'center'
+  );
+  drawFittedLine(
+    ctx,
     sheet.subtitle ? `${sheet.title}  —  ${sheet.subtitle}` : sheet.title,
     W / 2,
-    202
+    202,
+    maxHeaderW,
+    '700',
+    32,
+    18,
+    '#0F172A',
+    'center'
   );
 
   if (sheet.metaLine) {
-    ctx.fillStyle = '#145343';
-    ctx.font = `600 22px ${CANVAS_FONT_STACK}`;
-    ctx.fillText(sheet.metaLine, W / 2, 236);
+    drawFittedLine(ctx, sheet.metaLine, W / 2, 236, maxHeaderW, '600', 22, 14, '#145343', 'center');
   }
 
   // Hairline divider
@@ -164,9 +204,7 @@ function renderCanvasGridSheetToPdf(
   ctx.lineWidth = 2;
   ctx.strokeRect(tableX, tableY, tableW, headerH);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 23px ${CANVAS_FONT_STACK}`;
-  ctx.fillText('DAY / PERIOD', tableX + dayColW / 2, tableY + headerH / 2);
+  drawFittedLine(ctx, 'DAY / PERIOD', tableX + dayColW / 2, tableY + headerH / 2, dayColW - 18, '700', 22, 14, '#FFFFFF', 'center');
 
   sheet.activePeriods.forEach((p, idx) => {
     const cx = tableX + dayColW + idx * colW;
@@ -176,13 +214,8 @@ function renderCanvasGridSheetToPdf(
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
     ctx.stroke();
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `700 22px ${CANVAS_FONT_STACK}`;
-    ctx.fillText(p.label, cx + colW / 2, tableY + 34);
-
-    ctx.fillStyle = '#D1FAE5';
-    ctx.font = `500 18px ${CANVAS_FONT_STACK}`;
-    ctx.fillText(`${p.startTime}–${p.endTime}`, cx + colW / 2, tableY + 66);
+    drawFittedLine(ctx, p.label, cx + colW / 2, tableY + 34, colW - 14, '700', 21, 12, '#FFFFFF', 'center');
+    drawFittedLine(ctx, `${p.startTime}–${p.endTime}`, cx + colW / 2, tableY + 66, colW - 14, '500', 17, 11, '#D1FAE5', 'center');
   });
 
   // Grid Body Rows
@@ -197,9 +230,7 @@ function renderCanvasGridSheetToPdf(
     ctx.lineWidth = 1.5;
     ctx.strokeRect(tableX, ry, dayColW, rowH);
 
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `700 23px ${CANVAS_FONT_STACK}`;
-    ctx.fillText(row.day, tableX + dayColW / 2, ry + rowH / 2);
+    drawFittedLine(ctx, row.day, tableX + dayColW / 2, ry + rowH / 2, dayColW - 18, '700', 22, 14, '#0F172A', 'center');
 
     // Period Cells
     row.cells.forEach((cellItems, cIdx) => {
@@ -213,79 +244,109 @@ function renderCanvasGridSheetToPdf(
       if (cellItems.length === 0) {
         ctx.fillStyle = '#94A3B8';
         ctx.font = `500 22px ${CANVAS_FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
         ctx.fillText('—', cx + colW / 2, ry + rowH / 2);
         return;
       }
 
-      // Render stacked lines (supports parallel subjects / combined sections)
-      const renderedBlocks: { text: string; font: string; color: string; h: number }[] = [];
-      const padWidth = colW - 22;
+      const buildBlocks = (scale: number) => {
+        const blocks: { text: string; font: string; color: string; h: number }[] = [];
+        const padWidth = Math.max(40, colW - 22);
+        const pSize = Math.max(12, Math.round(19 * scale));
+        const sSize = Math.max(11, Math.round(16 * scale));
+        const tSize = Math.max(10, Math.round(14 * scale));
 
-      cellItems.forEach((item, itemIdx) => {
-        if (itemIdx > 0) {
-          renderedBlocks.push({
-            text: '────────',
-            font: `400 14px ${CANVAS_FONT_STACK}`,
-            color: '#CBD5E1',
-            h: 18,
-          });
-        }
-        ctx.font = `700 20px ${CANVAS_FONT_STACK}`;
-        for (const line of wrapLines(ctx, item.primary, padWidth).slice(0, 2)) {
-          renderedBlocks.push({
-            text: line,
-            font: `700 20px ${CANVAS_FONT_STACK}`,
-            color: '#0F172A',
-            h: 25,
-          });
-        }
-        if (item.secondary) {
-          ctx.font = `600 17px ${CANVAS_FONT_STACK}`;
-          for (const line of wrapLines(ctx, item.secondary, padWidth).slice(0, 2)) {
-            renderedBlocks.push({
-              text: line,
-              font: `600 17px ${CANVAS_FONT_STACK}`,
-              color: '#145343',
-              h: 22,
+        cellItems.forEach((item, itemIdx) => {
+          if (itemIdx > 0) {
+            blocks.push({
+              text: '──────',
+              font: `400 12px ${CANVAS_FONT_STACK}`,
+              color: '#CBD5E1',
+              h: Math.round(13 * scale),
             });
           }
-        }
-        if (item.tertiary) {
-          ctx.font = `500 15px ${CANVAS_FONT_STACK}`;
-          renderedBlocks.push({
-            text: item.tertiary,
-            font: `500 15px ${CANVAS_FONT_STACK}`,
-            color: '#64748B',
-            h: 19,
-          });
-        }
-      });
+          ctx.font = `700 ${pSize}px ${CANVAS_FONT_STACK}`;
+          for (const line of wrapLines(ctx, item.primary, padWidth).slice(0, 2)) {
+            blocks.push({
+              text: line,
+              font: `700 ${pSize}px ${CANVAS_FONT_STACK}`,
+              color: '#0F172A',
+              h: Math.round(pSize * 1.24),
+            });
+          }
+          if (item.secondary) {
+            ctx.font = `600 ${sSize}px ${CANVAS_FONT_STACK}`;
+            for (const line of wrapLines(ctx, item.secondary, padWidth).slice(0, 2)) {
+              blocks.push({
+                text: line,
+                font: `600 ${sSize}px ${CANVAS_FONT_STACK}`,
+                color: '#145343',
+                h: Math.round(sSize * 1.24),
+              });
+            }
+          }
+          if (item.tertiary) {
+            ctx.font = `500 ${tSize}px ${CANVAS_FONT_STACK}`;
+            for (const line of wrapLines(ctx, item.tertiary, padWidth).slice(0, 1)) {
+              blocks.push({
+                text: line,
+                font: `500 ${tSize}px ${CANVAS_FONT_STACK}`,
+                color: '#64748B',
+                h: Math.round(tSize * 1.25),
+              });
+            }
+          }
+        });
+        return blocks;
+      };
+
+      const scales = cellItems.length > 1 ? [0.84, 0.72, 0.64] : [1.0, 0.88, 0.76];
+      let renderedBlocks = buildBlocks(scales[0]);
+      for (const sc of scales) {
+        const candidate = buildBlocks(sc);
+        const totalH = candidate.reduce((acc, b) => acc + b.h, 0);
+        renderedBlocks = candidate;
+        if (totalH <= rowH - 12) break;
+      }
 
       const totalBlockH = renderedBlocks.reduce((acc, b) => acc + b.h, 0);
-      let cursorY = ry + Math.max(18, (rowH - totalBlockH) / 2);
+      let cursorY = ry + Math.max(6, (rowH - totalBlockH) / 2);
+
+      // Clip strictly inside cell boundary so zero text ever spills out
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx + 3, ry + 3, Math.max(0, colW - 6), Math.max(0, rowH - 6));
+      ctx.clip();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
 
       for (const block of renderedBlocks) {
-        if (cursorY + block.h > ry + rowH - 6) break;
+        if (cursorY + block.h > ry + rowH - 4) break;
         ctx.font = block.font;
         ctx.fillStyle = block.color;
-        ctx.fillText(block.text, cx + colW / 2, cursorY + block.h / 2);
+        ctx.fillText(block.text, cx + colW / 2, cursorY + block.h / 2, Math.max(20, colW - 14));
         cursorY += block.h;
       }
+      ctx.restore();
     });
   });
 
   // Footer & Signature Line
   const footerY = H - 72;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#64748B';
-  ctx.font = `500 20px ${CANVAS_FONT_STACK}`;
-  ctx.fillText(
+  drawFittedLine(
+    ctx,
     `${sheet.schoolName} · Official Weekly Grid Timetable · Page ${pageIndex + 1} of ${totalPages}`,
     88,
-    footerY
+    footerY,
+    W - 640,
+    '500',
+    20,
+    13,
+    '#64748B',
+    'left'
   );
 
-  ctx.textAlign = 'right';
   ctx.strokeStyle = '#64748B';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -293,12 +354,17 @@ function renderCanvasGridSheetToPdf(
   ctx.lineTo(W - 88, footerY - 26);
   ctx.stroke();
 
-  ctx.fillStyle = '#1E293B';
-  ctx.font = `600 20px ${CANVAS_FONT_STACK}`;
-  ctx.fillText(
+  drawFittedLine(
+    ctx,
     sheet.principalName ? `${sheet.principalName} · Principal` : 'Head of Institution / Principal',
     W - 88,
-    footerY
+    footerY,
+    420,
+    '600',
+    20,
+    13,
+    '#1E293B',
+    'right'
   );
 
   const imgData = canvas.toDataURL('image/png');
@@ -314,40 +380,55 @@ function renderVectorGridSheetToPdf(
 ) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 12;
+  const printableW = pageWidth - marginX * 2;
+  const headerMaxW = pageWidth - 76; // Clears logo on left & symmetric right margin
 
   // Official school crest on letterhead left
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', 14, 7, 19, 19);
+    doc.addImage(logoDataUrl, 'JPEG', marginX, 7, 18, 18);
   }
+
+  let cursorY = 12.5;
 
   // Header
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
+  doc.setFontSize(15);
   doc.setTextColor(...BRAND_RGB);
-  doc.text(sheet.schoolName.toUpperCase(), pageWidth / 2, 13, { align: 'center' });
+  const schoolLines = doc.splitTextToSize(sheet.schoolName.toUpperCase(), headerMaxW) as string[];
+  doc.text(schoolLines.slice(0, 2), pageWidth / 2, cursorY, { align: 'center' });
+  cursorY += schoolLines.slice(0, 2).length * 5.2;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Academic Session: ${sheet.academicYear}`, pageWidth / 2, 19, { align: 'center' });
+  doc.text(`Academic Session: ${sheet.academicYear}`, pageWidth / 2, cursorY, {
+    align: 'center',
+    maxWidth: headerMaxW,
+  });
+  cursorY += 5;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
+  doc.setFontSize(11.5);
   doc.setTextColor(15, 23, 42);
   const fullTitle = sheet.subtitle ? `${sheet.title} — ${sheet.subtitle}` : sheet.title;
-  doc.text(fullTitle, pageWidth / 2, 24.5, { align: 'center' });
+  const titleLines = doc.splitTextToSize(fullTitle, headerMaxW) as string[];
+  doc.text(titleLines.slice(0, 2), pageWidth / 2, cursorY, { align: 'center' });
+  cursorY += titleLines.slice(0, 2).length * 4.6;
 
   if (sheet.metaLine) {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
+    doc.setFontSize(9);
     doc.setTextColor(...BRAND_RGB);
-    doc.text(sheet.metaLine, pageWidth / 2, 29.5, { align: 'center' });
+    const metaLines = doc.splitTextToSize(sheet.metaLine, headerMaxW) as string[];
+    doc.text(metaLines.slice(0, 2), pageWidth / 2, cursorY, { align: 'center' });
+    cursorY += metaLines.slice(0, 2).length * 4.2;
   }
 
-  const dividerY = sheet.metaLine ? 32.5 : 28;
+  const dividerY = Math.max(28, cursorY);
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.5);
-  doc.line(14, dividerY, pageWidth - 14, dividerY);
+  doc.line(marginX, dividerY, pageWidth - marginX, dividerY);
 
   const head = [
     [
@@ -368,30 +449,48 @@ function renderVectorGridSheetToPdf(
     }),
   ]);
 
+  const dayColW = 24;
+  const pCount = Math.max(1, sheet.activePeriods.length);
+  const periodColW = (printableW - dayColW) / pCount;
+  const denseGrid = pCount >= 8 || sheet.rows.length >= 6;
+
+  const columnStyles: Record<number, { cellWidth: number; fontStyle?: 'bold'; fillColor?: [number, number, number] }> = {
+    0: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: dayColW },
+  };
+  for (let i = 1; i <= pCount; i++) {
+    columnStyles[i] = { cellWidth: periodColW };
+  }
+
   autoTable(doc, {
-    startY: sheet.metaLine ? 36 : 32,
+    startY: dividerY + 3,
+    margin: { top: dividerY + 3, right: marginX, bottom: 15, left: marginX },
+    tableWidth: printableW,
     head,
     body,
     theme: 'grid',
+    styles: {
+      overflow: 'linebreak',
+      cellWidth: 'wrap',
+    },
     headStyles: {
       fillColor: BRAND_RGB,
       textColor: 255,
       fontStyle: 'bold',
       halign: 'center',
-      fontSize: 8.5,
+      valign: 'middle',
+      fontSize: denseGrid ? 7.5 : 8.5,
+      cellPadding: denseGrid ? 2 : 2.8,
     },
     bodyStyles: {
       halign: 'center',
       valign: 'middle',
-      fontSize: 8,
-      cellPadding: 3.5,
+      fontSize: denseGrid ? 7.2 : 8,
+      cellPadding: denseGrid ? 2.2 : 3,
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    columnStyles: {
-      0: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 26 },
-    },
+    columnStyles,
   });
 
   doc.setFont('helvetica', 'normal');
@@ -399,14 +498,15 @@ function renderVectorGridSheetToPdf(
   doc.setTextColor(100, 116, 139);
   doc.text(
     `${sheet.schoolName} · Official Weekly Grid Timetable · Page ${pageIndex + 1} of ${totalPages}`,
-    14,
-    pageHeight - 8
+    marginX,
+    pageHeight - 7,
+    { maxWidth: printableW - 85 }
   );
   doc.text(
     sheet.principalName ? `${sheet.principalName} · Principal` : 'Head of Institution / Principal',
-    pageWidth - 14,
-    pageHeight - 8,
-    { align: 'right' }
+    pageWidth - marginX,
+    pageHeight - 7,
+    { align: 'right', maxWidth: 80 }
   );
 }
 

@@ -17,7 +17,10 @@ export const AmbientCrestBackground: React.FC<AmbientCrestBackgroundProps> = ({
   contained = false,
   mood = 'icon',
 }) => {
-  const positionClass = contained ? 'absolute inset-0' : 'fixed inset-0';
+  // On mobile devices (<768px), contained fills the full fixed viewport; on desktop preview (md+), it stays fixed inside the centered 430px phone frame.
+  const positionClass = contained
+    ? 'fixed inset-0 md:inset-y-4 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-[430px] md:rounded-[2rem]'
+    : 'fixed inset-0';
 
   if (mood === 'classic') {
     return (
@@ -84,35 +87,23 @@ export const AmbientCrestBackground: React.FC<AmbientCrestBackgroundProps> = ({
 
       {/* Soft Luminous Crest Backing Halo in Icon Mode for Extra Clarity */}
       {isIcon && (
-        <div
-          className={
-            contained
-              ? 'sticky top-[14vh] h-[68vh] flex items-center justify-center pointer-events-none'
-              : 'absolute inset-0 flex items-center justify-center pointer-events-none'
-          }
-        >
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div
             className="rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.68)_0%,rgba(255,252,240,0.25)_55%,transparent_76%)]"
             style={{
-              width: contained ? 'min(92%, 380px)' : 'min(74vw, 680px)',
+              width: contained ? 'min(88vw, 370px)' : 'min(74vw, 680px)',
               aspectRatio: '1 / 1',
             }}
           />
         </div>
       )}
 
-      {/* Primary Centered Crest Watermark (Sticky centered inside Mobile View container so always visible while scrolling) */}
-      <div
-        className={
-          contained
-            ? 'sticky top-[15vh] -mt-[68vh] h-[66vh] flex items-center justify-center p-4'
-            : 'absolute inset-0 flex items-center justify-center p-4 sm:p-6'
-        }
-      >
+      {/* Primary Centered Crest Watermark (Viewport-fixed in both Desktop & Mobile views) */}
+      <div className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
         <div
           className="relative flex items-center justify-center"
           style={{
-            width: contained ? 'min(86%, 350px)' : 'min(82vw, 640px)',
+            width: contained ? 'min(82vw, 340px)' : 'min(82vw, 640px)',
             aspectRatio: '1 / 1',
             WebkitMaskImage: isIcon
               ? 'radial-gradient(circle at center, rgba(0,0,0,1) 66%, rgba(0,0,0,0.82) 82%, transparent 98%)'
