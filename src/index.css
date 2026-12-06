@@ -302,4 +302,12 @@ html[data-theme-mood='classic'] :is(header, footer, nav[aria-label='Mobile Navig
     overflow-wrap: anywhere !important;
     word-break: break-word !important;
   }
+
+  body[data-print-qr='true'] .teacher-routine-main-content {
+    display: none !important;
+  }
+
+  body[data-print-qr='true'] .teacher-qr-print-sheet {
+    display: flex !important;
+  }
 }

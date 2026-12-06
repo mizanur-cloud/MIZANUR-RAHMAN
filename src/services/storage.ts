@@ -77,7 +77,13 @@ export function loadStoredData(): AppState {
     const hasMigratedV3 = localStorage.getItem(STORAGE_KEYS.POLICY_V3) === 'true';
     const hasMigratedV4 = localStorage.getItem(STORAGE_KEYS.POLICY_V4) === 'true';
 
-    const parsedSettings: SchoolSettings = rawSettings ? JSON.parse(rawSettings) : { ...INITIAL_SETTINGS };
+    const parsedSettings: SchoolSettings = rawSettings
+      ? {
+          schoolEiin: INITIAL_SETTINGS.schoolEiin,
+          schoolCode: INITIAL_SETTINGS.schoolCode,
+          ...JSON.parse(rawSettings),
+        }
+      : { ...INITIAL_SETTINGS };
     if (parsedSettings && (parsedSettings.schoolName === 'Ideal Model High School & College' || !parsedSettings.schoolName)) {
       parsedSettings.schoolName = 'Icon Dreams School and College';
     }
@@ -381,6 +387,14 @@ export function importBackupJSON(jsonStr: string): AppState {
   const mergedSettings: SchoolSettings = {
     ...INITIAL_SETTINGS,
     ...(parsed.settings || {}),
+    schoolEiin:
+      parsed.settings?.schoolEiin !== undefined
+        ? parsed.settings.schoolEiin
+        : INITIAL_SETTINGS.schoolEiin,
+    schoolCode:
+      parsed.settings?.schoolCode !== undefined
+        ? parsed.settings.schoolCode
+        : INITIAL_SETTINGS.schoolCode,
     religionSchedule: {
       ...INITIAL_SETTINGS.religionSchedule!,
       ...(parsed.settings?.religionSchedule || {}),

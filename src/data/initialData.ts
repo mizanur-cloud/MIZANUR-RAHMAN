@@ -300,6 +300,8 @@ export const INITIAL_TEACHERS: Teacher[] = [
 export const INITIAL_SETTINGS: SchoolSettings = {
   schoolName: 'Icon Dreams School and College',
   schoolAddress: 'Campus Avenue, Central Academic District',
+  schoolEiin: '140715',
+  schoolCode: '5333',
   academicYear: '2026-2027',
   principalName: 'Prof. Md. Shamsul Haque',
   workingDays: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'],

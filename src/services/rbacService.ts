@@ -647,7 +647,7 @@ export function subscribeDailyAbsences(
     return () => {};
   }
   const path = 'daily_absences';
-  const q = query(collection(db, 'daily_absences'), orderBy('date', 'desc'), limit(120));
+  const q = query(collection(db, 'daily_absences'), orderBy('date', 'desc'), limit(400));
   return onSnapshot(
     q,
     snap => {

@@ -160,6 +160,24 @@ function isSecretControlRoute(): boolean {
   );
 }
 
+function getTeacherDeepLinkFromUrl(): { tab?: WorkspaceTab; teacherId?: string } {
+  if (typeof window === 'undefined') return {};
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawTeacherId = (params.get('teacherId') || params.get('teacher') || '').trim();
+    const rawTab = (params.get('tab') || '').trim();
+    if (rawTeacherId) {
+      return { tab: 'teachers', teacherId: rawTeacherId };
+    }
+    if (rawTab === 'teachers') {
+      return { tab: 'teachers' };
+    }
+  } catch {
+    // Ignore malformed URL query parameters
+  }
+  return {};
+}
+
 export default function App() {
   const {
     firebaseUser,
@@ -238,8 +256,10 @@ export default function App() {
     }
   }, [themeMood]);
 
+  const initialDeepLink = useMemo(() => getTeacherDeepLinkFromUrl(), []);
+
   // Active workspace tab
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('classes');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => initialDeepLink.tab || 'classes');
 
   // Selected class and section
   const [selectedClassId, setSelectedClassId] = useState<string>(() => data.classes[0]?.id || 'cls-play');
@@ -249,7 +269,9 @@ export default function App() {
   });
 
   // Selected teacher
-  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(() => data.teachers[0]?.id || 'tch-rahman');
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(
+    () => initialDeepLink.teacherId || data.teachers[0]?.id || 'tch-rahman'
+  );
 
   // Modals state
   const [isAutoGenerateOpen, setIsAutoGenerateOpen] = useState(false);
@@ -284,9 +306,18 @@ export default function App() {
     futureRef.current = future;
   }, [future]);
 
-  // Listen to browser navigation changes for secret routes (/control-panel, /admin)
+  // Listen to browser navigation changes for secret routes (/control-panel, /admin) & teacher QR deep links
   useEffect(() => {
-    const handleNav = () => setSecretRouteRequested(isSecretControlRoute());
+    const handleNav = () => {
+      setSecretRouteRequested(isSecretControlRoute());
+      const deepLink = getTeacherDeepLinkFromUrl();
+      if (deepLink.teacherId) {
+        setActiveTab('teachers');
+        setSelectedTeacherId(deepLink.teacherId);
+      } else if (deepLink.tab) {
+        setActiveTab(deepLink.tab);
+      }
+    };
     window.addEventListener('popstate', handleNav);
     window.addEventListener('hashchange', handleNav);
     return () => {
@@ -324,6 +355,52 @@ export default function App() {
   const initialCloudSeededRef = useRef(false);
   const [routineCloudSettled, setRoutineCloudSettled] = useState(false);
 
+  // Keep selectedTeacherId synced to valid teacher records when cloud/local list changes
+  useEffect(() => {
+    if (data.teachers.length === 0) return;
+    if (data.teachers.some(t => t.id === selectedTeacherId)) return;
+    const lower = selectedTeacherId.trim().toLowerCase();
+    const matched =
+      data.teachers.find(t => t.id.toLowerCase() === lower) ||
+      data.teachers.find(t => t.initials.toLowerCase() === lower);
+    if (matched) {
+      setSelectedTeacherId(matched.id);
+    } else if (routineCloudSettled) {
+      setSelectedTeacherId(data.teachers[0].id);
+    }
+  }, [data.teachers, selectedTeacherId, routineCloudSettled]);
+
+  // Sync URL query params for direct teacher routine links without disrupting secret admin routes
+  useEffect(() => {
+    if (typeof window === 'undefined' || secretRouteRequested) return;
+    try {
+      const url = new URL(window.location.href);
+      if (activeTab === 'teachers' && selectedTeacherId) {
+        if (
+          url.searchParams.get('tab') !== 'teachers' ||
+          url.searchParams.get('teacherId') !== selectedTeacherId
+        ) {
+          url.searchParams.set('tab', 'teachers');
+          url.searchParams.set('teacherId', selectedTeacherId);
+          const qs = url.searchParams.toString();
+          window.history.replaceState(null, '', `${url.pathname}${qs ? `?${qs}` : ''}${url.hash}`);
+        }
+      } else if (
+        url.searchParams.has('tab') ||
+        url.searchParams.has('teacherId') ||
+        url.searchParams.has('teacher')
+      ) {
+        url.searchParams.delete('tab');
+        url.searchParams.delete('teacherId');
+        url.searchParams.delete('teacher');
+        const qs = url.searchParams.toString();
+        window.history.replaceState(null, '', `${url.pathname}${qs ? `?${qs}` : ''}${url.hash}`);
+      }
+    } catch {
+      // Ignore history sync restrictions
+    }
+  }, [activeTab, selectedTeacherId, secretRouteRequested]);
+
   const applyMergedCloudState = useCallback(() => {
     const meta = cloudMetaRef.current;
     const sched = cloudSchedRef.current;
@@ -344,7 +421,13 @@ export default function App() {
         classes: meta?.classes && meta.classes.length > 0 ? meta.classes : prev.classes,
         teachers: mergedTeachers,
         subjects: meta?.subjects && meta.subjects.length > 0 ? meta.subjects : prev.subjects,
-        settings: meta?.settings ? meta.settings : prev.settings,
+        settings: meta?.settings
+          ? {
+              schoolEiin: '140715',
+              schoolCode: '5333',
+              ...meta.settings,
+            }
+          : prev.settings,
         entries: sched?.entries ? sched.entries : prev.entries,
       };
       latestDataRef.current = next;
@@ -2604,6 +2687,43 @@ export default function App() {
             </div>
           ) : (
             <>
+              {(activeTab === 'live' ||
+                activeTab === 'classes' ||
+                activeTab === 'teachers' ||
+                activeTab === 'master' ||
+                activeTab === 'proxy') && (
+                <div className="hidden print:flex items-center justify-between gap-4 pb-3 mb-4 border-b-2 border-[#145343]">
+                  <div className="flex items-center gap-3">
+                    <SchoolCrestLogo bare className="w-11 h-11 shrink-0" />
+                    <div>
+                      <h1 className="text-base font-extrabold text-slate-900 leading-tight uppercase">
+                        {data.settings.schoolName}
+                      </h1>
+                      <p className="text-[11px] text-slate-600">
+                        {data.settings.schoolAddress}
+                        {(data.settings.schoolEiin || data.settings.schoolCode) && (
+                          <>
+                            {' · '}
+                            {[
+                              data.settings.schoolEiin ? `EIIN: ${data.settings.schoolEiin}` : '',
+                              data.settings.schoolCode ? `School Code: ${data.settings.schoolCode}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right text-[11px] text-slate-700">
+                    <div className="font-bold text-[#145343]">
+                      Academic Session: {data.settings.academicYear}
+                    </div>
+                    <div>Principal: {data.settings.principalName}</div>
+                  </div>
+                </div>
+              )}
+
               {activeTab === 'live' && (
                 <LiveDashboardView
                   classes={data.classes}
@@ -2723,6 +2843,8 @@ export default function App() {
                   offDates={academicCalendar.offDates}
                   calendarOverrides={academicCalendar.customOverrides}
                   onOpenAcademicCalendar={() => setActiveTab('academic-calendar')}
+                  dailyAbsences={dailyAbsences}
+                  proxyLogs={proxyLogs}
                 />
               )}
 
@@ -2800,6 +2922,41 @@ export default function App() {
                   onNotice={showNotice}
                 />
               )}
+
+              {activeTab !== 'academic-calendar' && (
+                <div className="print-global-footer hidden print:flex items-end justify-between gap-4 mt-6 pt-3 border-t border-slate-400 text-[10px] text-slate-700">
+                  <div>
+                    <div className="font-bold text-slate-900">Generated by MizanSoftIT</div>
+                    <div className="text-[9px] text-slate-500">
+                      {data.settings.schoolName}
+                      {(data.settings.schoolEiin || data.settings.schoolCode) && (
+                        <>
+                          {' · '}
+                          {[
+                            data.settings.schoolEiin ? `EIIN: ${data.settings.schoolEiin}` : '',
+                            data.settings.schoolCode ? `School Code: ${data.settings.schoolCode}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-center">
+                    <div className="font-semibold text-slate-900">
+                      Prepared By: Md. Mizanur Rahman
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="font-semibold text-slate-900 border-t border-slate-400 pt-0.5 px-3">
+                      {data.settings.principalName || 'Principal'}
+                    </div>
+                    <div className="text-[9px] text-slate-500">Head of Institution / Principal</div>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </main>
@@ -2821,13 +2978,25 @@ export default function App() {
             <span className="font-semibold text-stone-700 dark:text-slate-200">
               {data.settings.schoolName}
             </span>
+            {data.settings.schoolEiin && (
+              <>
+                <span>·</span>
+                <span className="font-mono">EIIN: {data.settings.schoolEiin}</span>
+              </>
+            )}
+            {data.settings.schoolCode && (
+              <>
+                <span>·</span>
+                <span className="font-mono">Code: {data.settings.schoolCode}</span>
+              </>
+            )}
             <span>·</span>
             <span>Academic Year: {data.settings.academicYear}</span>
             <span>·</span>
             <span>Principal: {data.settings.principalName}</span>
           </div>
           <div className="text-stone-500 dark:text-[#e5b95c]/80 font-medium">
-            একাডেমিক টাইমটেবিল ও ক্যাম্পাস রুটিন ম্যানেজমেন্ট
+            Generated by MizanSoftIT · Prepared By: Md. Mizanur Rahman
           </div>
         </div>
       </footer>

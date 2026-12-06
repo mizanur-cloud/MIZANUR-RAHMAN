@@ -27,6 +27,9 @@ import {
   ChevronDown,
   SlidersHorizontal,
   Clock,
+  QrCode,
+  ScanLine,
+  X,
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
 import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
@@ -34,6 +37,8 @@ import { resolveLiveSlotStatus } from '../services/livePeriodClock';
 import { exportAllTeachersDocx, exportTeacherDocx } from '../services/exportDocx';
 import { exportAllTeachersPdf, exportTeacherPdf } from '../services/exportPdf';
 import { AppState } from '../services/storage';
+import { TeacherQrModal } from './TeacherQrModal';
+import { TeacherQrScannerOverlay } from './TeacherQrScannerOverlay';
 import {
   getCombinedHinduRoom,
   getCombinedHinduTeacherId,
@@ -80,6 +85,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('grid');
   const [copiedSchedule, setCopiedSchedule] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scanSuccessNotice, setScanSuccessNotice] = useState<string | null>(null);
+  const scanNoticeTimerRef = useRef<number | null>(null);
   const { isMobileView } = useViewMode();
   const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('cards');
   const [mobileDay, setMobileDay] = useState<DayOfWeek>(() => {
@@ -89,6 +98,14 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
   });
   const [now, setNow] = useState<Date>(() => new Date());
   const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scanNoticeTimerRef.current) {
+        window.clearTimeout(scanNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isMobileView) return;
@@ -261,39 +278,96 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
     setTimeout(() => setCopiedSchedule(false), 2500);
   };
 
-  return (
-    <div className={isMobileView ? 'space-y-3.5' : 'space-y-5'}>
-      {isMobileView ? (
-        /* Compact Mobile Teacher Selector + Workload + Collapsible Exports */
-        <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 space-y-3">
-          {/* Search & Dropdown */}
-          <div className="space-y-2">
-            <div className="relative">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="শিক্ষক খুঁজুন (নাম বা সংক্ষিপ্ত নাম)..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#145343]"
-              />
-            </div>
+  const handleQrTeacherMatched = (matchedTeacher: Teacher) => {
+    setSearchQuery('');
+    setSelectedTeacherId(matchedTeacher.id);
+    setScanSuccessNotice(
+      `QR স্ক্যান সফল: ${matchedTeacher.name} (${matchedTeacher.initials})-এর রুটিন খোলা হয়েছে।`
+    );
+    if (scanNoticeTimerRef.current) {
+      window.clearTimeout(scanNoticeTimerRef.current);
+    }
+    scanNoticeTimerRef.current = window.setTimeout(() => {
+      setScanSuccessNotice(null);
+    }, 4500);
+  };
 
-            <select
-              value={selectedTeacher?.id}
-              onChange={e => setSelectedTeacherId(e.target.value)}
-              className="w-full min-h-[42px] py-2 px-3 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 font-semibold focus:outline-none"
+  return (
+    <>
+      <div className={`teacher-routine-main-content ${isMobileView ? 'space-y-3.5' : 'space-y-5'}`}>
+        {scanSuccessNotice && (
+          <div className="no-print flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
+            <div className="flex items-center gap-2 min-w-0">
+              <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="truncate">{scanSuccessNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScanSuccessNotice(null)}
+              aria-label="Dismiss notification"
+              className="p-1 rounded-lg hover:bg-emerald-200/50 dark:hover:bg-emerald-900/60 shrink-0"
             >
-              {filteredTeachers.map(t => {
-                const tCount = teacherPhysicalCountMap.get(t.id) || 0;
-                return (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.initials}) · {tCount} পিরিয়ড
-                  </option>
-                );
-              })}
-            </select>
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
+        )}
+
+        {isMobileView ? (
+          /* Compact Mobile Teacher Selector + Workload + Collapsible Exports */
+          <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 space-y-3">
+            {/* Search, Quick QR & Dropdown */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="শিক্ষক খুঁজুন..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsQrModalOpen(true)}
+                  disabled={!selectedTeacher}
+                  title="শিক্ষকের QR কোড দেখুন"
+                  aria-label="Teacher QR Code"
+                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800 text-[#145343] dark:text-emerald-300 flex items-center justify-center gap-1 text-xs font-semibold shrink-0 disabled:opacity-50"
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>QR</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsScannerOpen(true)}
+                  title="ক্যামেরা দিয়ে শিক্ষকের QR স্ক্যান করুন"
+                  aria-label="Scan Teacher QR Code"
+                  className="min-h-[40px] px-3 rounded-xl bg-[#145343] hover:bg-[#0f4235] text-white flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0"
+                >
+                  <ScanLine className="w-4 h-4" />
+                  <span>স্ক্যান</span>
+                </button>
+              </div>
+
+              <select
+                value={selectedTeacher?.id}
+                onChange={e => setSelectedTeacherId(e.target.value)}
+                className="w-full min-h-[42px] py-2 px-3 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 font-semibold focus:outline-none"
+              >
+                {filteredTeachers.map(t => {
+                  const tCount = teacherPhysicalCountMap.get(t.id) || 0;
+                  return (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.initials}) · {tCount} পিরিয়ড
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
 
           {/* Selected Teacher Compact Profile & Workload Row */}
           {selectedTeacher && (
@@ -420,6 +494,25 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   >
                     <FileCheck className="w-3.5 h-3.5" />
                     <span>সকল শিক্ষক PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsQrModalOpen(true)}
+                    disabled={!selectedTeacher}
+                    className="min-h-[40px] px-3 py-2 text-xs font-semibold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800 rounded-xl flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>QR কোড কার্ড</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsScannerOpen(true)}
+                    className="min-h-[40px] px-3 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f4235] rounded-xl flex items-center justify-center gap-1.5"
+                  >
+                    <ScanLine className="w-3.5 h-3.5" />
+                    <span>QR স্ক্যানার</span>
                   </button>
                 </div>
               )}
@@ -593,6 +686,27 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                 >
                   <FileCheck className="w-3.5 h-3.5" />
                   <span>All Faculty PDF</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsQrModalOpen(true)}
+                  disabled={!selectedTeacher}
+                  className="px-3 py-1.5 text-xs font-semibold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dfece6] dark:hover:bg-emerald-900/50 border border-[#bfd5cc] dark:border-emerald-800 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  title="Generate scannable QR code for this teacher's individual routine"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Code</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsScannerOpen(true)}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f4235] rounded-lg transition-colors flex items-center gap-1.5"
+                  title="Open camera QR scanner to jump directly to a teacher's routine"
+                >
+                  <ScanLine className="w-3.5 h-3.5" />
+                  <span>Scan QR</span>
                 </button>
               </div>
             </div>
@@ -1283,6 +1397,27 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           </div>
         </div>
       )}
-    </div>
+      </div>
+
+      <TeacherQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        teacher={selectedTeacher}
+        teachers={teachers}
+        onSelectTeacher={id => setSelectedTeacherId(id)}
+        onOpenScanner={() => setIsScannerOpen(true)}
+        settings={settings}
+        weeklyPeriods={physicalPeriodCount}
+        activeDays={Object.values(dailyLoad).filter(c => c > 0).length}
+        totalWorkingDays={workingDays.length}
+      />
+
+      <TeacherQrScannerOverlay
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        teachers={teachers}
+        onTeacherMatched={handleQrTeacherMatched}
+      />
+    </>
   );
 };

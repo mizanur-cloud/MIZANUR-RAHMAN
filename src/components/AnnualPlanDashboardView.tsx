@@ -4,10 +4,12 @@ import {
   AcademicCalendarDayOverride,
   AnnualSubjectPlan,
   AnnualTopicItem,
+  DailyAbsenceRecord,
   DayOfWeek,
   LessonPlanEntry,
   LessonPlanFileMeta,
   LessonPlanStatus,
+  ProxyLogEntry,
   SchoolClass,
   SchoolSettings,
   Subject,
@@ -75,6 +77,7 @@ import {
 } from '../services/annualPlanParser';
 import { getFreshIdToken } from '../services/rbacService';
 import { AnnualLessonPlanModule } from './AnnualLessonPlanModule';
+import { TeacherAbsenceHeatmap } from './TeacherAbsenceHeatmap';
 
 interface AnnualPlanDashboardViewProps {
   classes: SchoolClass[];
@@ -109,6 +112,8 @@ interface AnnualPlanDashboardViewProps {
   offDates?: string[];
   calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
   onOpenAcademicCalendar?: () => void;
+  dailyAbsences?: Record<string, DailyAbsenceRecord>;
+  proxyLogs?: ProxyLogEntry[];
 }
 
 interface PendingUploadImportState {
@@ -157,6 +162,8 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   offDates = [],
   calendarOverrides = {},
   onOpenAcademicCalendar,
+  dailyAbsences = {},
+  proxyLogs = [],
 }) => {
   const { isMobileView } = useViewMode();
   const [viewMode, setViewMode] = useState<'tracker' | 'syllabus'>('tracker');
@@ -2522,6 +2529,17 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                 </div>
               )}
             </div>
+
+            {/* Faculty Absence Records & 12-Month Calendar Heat Map */}
+            <TeacherAbsenceHeatmap
+              teachers={teachers}
+              dailyAbsences={dailyAbsences}
+              proxyLogs={proxyLogs}
+              academicYear={academicYear}
+              workingDays={settings.workingDays as DayOfWeek[]}
+              offDates={offDates}
+              readOnly={readOnly}
+            />
           </>
         )}
 

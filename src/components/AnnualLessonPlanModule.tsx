@@ -356,7 +356,20 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
               <h1 className="text-lg font-bold text-slate-900 leading-tight">
                 {settings.schoolName}
               </h1>
-              <p className="text-xs text-slate-600">{settings.schoolAddress}</p>
+              <p className="text-xs text-slate-600">
+                {settings.schoolAddress}
+                {(settings.schoolEiin || settings.schoolCode) && (
+                  <>
+                    {' · '}
+                    {[
+                      settings.schoolEiin ? `EIIN: ${settings.schoolEiin}` : '',
+                      settings.schoolCode ? `School Code: ${settings.schoolCode}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </>
+                )}
+              </p>
             </div>
           </div>
           <div className="text-right text-xs text-slate-700 space-y-0.5">

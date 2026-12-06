@@ -108,6 +108,8 @@ export interface ReligionScheduleSettings {
 export interface SchoolSettings {
   schoolName: string;
   schoolAddress: string;
+  schoolEiin?: string;
+  schoolCode?: string;
   academicYear: string;
   principalName: string;
   workingDays: DayOfWeek[];

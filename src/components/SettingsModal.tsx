@@ -38,6 +38,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [academicYear, setAcademicYear] = useState(settings.academicYear);
   const [schoolAddress, setSchoolAddress] = useState(settings.schoolAddress);
   const [principalName, setPrincipalName] = useState(settings.principalName);
+  const [schoolEiin, setSchoolEiin] = useState(settings.schoolEiin ?? '140715');
+  const [schoolCode, setSchoolCode] = useState(settings.schoolCode ?? '5333');
   const [workingDays, setWorkingDays] = useState<DayOfWeek[]>(settings.workingDays);
   const [periodTimings, setPeriodTimings] = useState<PeriodTiming[]>(settings.periodTimings);
   const [hinduRoom, setHinduRoom] = useState(settings.religionSchedule?.hinduRoom || '307');
@@ -68,6 +70,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setAcademicYear(settings.academicYear);
       setSchoolAddress(settings.schoolAddress);
       setPrincipalName(settings.principalName);
+      setSchoolEiin(settings.schoolEiin ?? '140715');
+      setSchoolCode(settings.schoolCode ?? '5333');
       setWorkingDays(settings.workingDays);
       setPeriodTimings(settings.periodTimings);
       setHinduRoom(settings.religionSchedule?.hinduRoom || '307');
@@ -183,6 +187,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       academicYear: academicYear.trim() || '2026-2027',
       schoolAddress: schoolAddress.trim(),
       principalName: principalName.trim(),
+      schoolEiin: schoolEiin.trim(),
+      schoolCode: schoolCode.trim(),
       workingDays,
       periodTimings,
       defaultMaxDailyPeriods: Math.max(1, Math.min(8, Number(defaultMaxDailyPeriods) || DEFAULT_DAILY_MAX_PERIODS)),
@@ -362,6 +368,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={principalName}
                   onChange={e => setPrincipalName(e.target.value)}
                   className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  School EIIN
+                </label>
+                <input
+                  type="text"
+                  value={schoolEiin}
+                  onChange={e => setSchoolEiin(e.target.value)}
+                  placeholder="140715"
+                  className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 font-mono font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  School Code
+                </label>
+                <input
+                  type="text"
+                  value={schoolCode}
+                  onChange={e => setSchoolCode(e.target.value)}
+                  placeholder="5333"
+                  className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 font-mono font-semibold"
                 />
               </div>
             </div>
