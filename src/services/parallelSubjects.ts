@@ -1,4 +1,5 @@
 import { DayOfWeek, SchoolClass, SchoolSettings, Subject, SubjectRequirement, Teacher } from '../types';
+import { sortClassRequirementsForClass, sortSubjectIdsForClass } from './subjectCatalogNormalizer';
 
 export type ParallelGroup = 'hmt_agr' | 'rel_hin';
 
@@ -427,4 +428,288 @@ export function getEffectiveSubjectFixedPeriods(
 
   return undefined;
 }
+
+/**
+ * Safely toggles a subject ON or OFF for a specific section.
+ * Fixes deadlocks where `periodsPerWeek <= 0` in section/class config keeps a subject
+ * unchecked even when present in `selectedSubjectIds`.
+ */
+export function toggleSectionSubjectInClass(
+  cls: SchoolClass,
+  sectionId: string,
+  subjectId: string,
+  forceEnable?: boolean,
+  fallbackPeriods: number = 2,
+  subjects?: Subject[]
+): SchoolClass {
+  if (isPlayOrNursery(cls)) return cls;
+  const sec = cls.sections.find(s => s.id === sectionId);
+  if (!sec) return cls;
+
+  const currentlyEnabled = isSubjectSelectedForSection(cls, sectionId, subjectId);
+  const nextEnabled = forceEnable !== undefined ? forceEnable : !currentlyEnabled;
+  const baseReq = cls.subjectRequirements.find(r => r.subjectId === subjectId);
+
+  const curIds = new Set<string>(
+    sec.selectedSubjectIds !== undefined
+      ? sec.selectedSubjectIds
+      : cls.subjectRequirements
+          .filter(r => isSubjectSelectedForSection(cls, sectionId, r.subjectId))
+          .map(r => r.subjectId)
+  );
+
+  let nextReqs = cls.subjectRequirements;
+  let siblingSeedIds: string[] | undefined;
+
+  if (nextEnabled) {
+    curIds.add(subjectId);
+    if (!baseReq) {
+      siblingSeedIds = cls.subjectRequirements.map(r => r.subjectId);
+      nextReqs = [
+        ...cls.subjectRequirements,
+        { subjectId, periodsPerWeek: Math.max(1, fallbackPeriods) },
+      ];
+    }
+  } else {
+    curIds.delete(subjectId);
+  }
+
+  const nextSections = cls.sections.map(s => {
+    if (s.id === sectionId) {
+      let nextConfigs = s.subjectConfigs ? { ...s.subjectConfigs } : undefined;
+      if (nextEnabled) {
+        const curCfg = nextConfigs?.[subjectId];
+        const effectivePeriods =
+          curCfg?.periodsPerWeek !== undefined
+            ? curCfg.periodsPerWeek
+            : baseReq?.periodsPerWeek ?? 0;
+
+        if (effectivePeriods <= 0) {
+          const restored =
+            baseReq && baseReq.periodsPerWeek > 0
+              ? baseReq.periodsPerWeek
+              : Math.max(1, fallbackPeriods);
+          nextConfigs = {
+            ...(nextConfigs || {}),
+            [subjectId]: {
+              ...(curCfg || {}),
+              periodsPerWeek: restored,
+            },
+          };
+        }
+      }
+      const nextSelectedList = Array.from(curIds);
+      return {
+        ...s,
+        selectedSubjectIds: subjects ? sortSubjectIdsForClass(cls, nextSelectedList, subjects) : nextSelectedList,
+        ...(nextConfigs !== undefined ? { subjectConfigs: nextConfigs } : {}),
+      };
+    }
+
+    if (siblingSeedIds && s.selectedSubjectIds === undefined) {
+      return {
+        ...s,
+        selectedSubjectIds: subjects ? sortSubjectIdsForClass(cls, siblingSeedIds, subjects) : [...siblingSeedIds],
+      };
+    }
+
+    return s;
+  });
+
+  return {
+    ...cls,
+    subjectRequirements: subjects ? sortClassRequirementsForClass(cls, nextReqs, subjects) : nextReqs,
+    sections: nextSections,
+  };
+}
+
+/**
+ * Replaces `oldSubjectId` with `newSubjectId` strictly for a single section,
+ * preserving weekly periods (>0) and fixed period constraints while keeping sibling sections untouched.
+ */
+export function swapSectionSubjectInClass(
+  cls: SchoolClass,
+  sectionId: string,
+  oldSubjectId: string,
+  newSubjectId: string,
+  teachers?: Teacher[],
+  subjects?: Subject[]
+): SchoolClass {
+  if (isPlayOrNursery(cls) || !oldSubjectId || !newSubjectId || oldSubjectId === newSubjectId) {
+    return cls;
+  }
+  const sec = cls.sections.find(s => s.id === sectionId);
+  if (!sec) return cls;
+
+  const oldBaseReq = cls.subjectRequirements.find(r => r.subjectId === oldSubjectId);
+  const newBaseReq = cls.subjectRequirements.find(r => r.subjectId === newSubjectId);
+  const oldSecCfg = sec.subjectConfigs?.[oldSubjectId];
+  const preservedPeriods = Math.max(
+    1,
+    oldSecCfg?.periodsPerWeek && oldSecCfg.periodsPerWeek > 0
+      ? oldSecCfg.periodsPerWeek
+      : oldBaseReq?.periodsPerWeek && oldBaseReq.periodsPerWeek > 0
+      ? oldBaseReq.periodsPerWeek
+      : 2
+  );
+
+  const originalActiveIds = cls.subjectRequirements
+    .filter(r => isSubjectSelectedForSection(cls, sectionId, r.subjectId))
+    .map(r => r.subjectId);
+
+  const curIds = new Set<string>(
+    sec.selectedSubjectIds !== undefined ? sec.selectedSubjectIds : originalActiveIds
+  );
+  curIds.delete(oldSubjectId);
+  curIds.add(newSubjectId);
+
+  let nextReqs = cls.subjectRequirements;
+  let siblingSeedIds: string[] | undefined;
+  if (!newBaseReq) {
+    siblingSeedIds = cls.subjectRequirements.map(r => r.subjectId);
+    nextReqs = [
+      ...cls.subjectRequirements,
+      { subjectId: newSubjectId, periodsPerWeek: preservedPeriods },
+    ];
+  }
+
+  const existingNewCfg = sec.subjectConfigs?.[newSubjectId];
+  let preservedTeacherId = existingNewCfg?.assignedTeacherId;
+  if (preservedTeacherId === undefined && oldSecCfg?.assignedTeacherId && teachers) {
+    const t = teachers.find(cand => cand.id === oldSecCfg.assignedTeacherId);
+    if (t && t.subjectIds.includes(newSubjectId)) {
+      preservedTeacherId = t.id;
+    }
+  }
+
+  const nextNewCfg = {
+    ...(existingNewCfg || {}),
+    periodsPerWeek:
+      existingNewCfg?.periodsPerWeek && existingNewCfg.periodsPerWeek > 0
+        ? existingNewCfg.periodsPerWeek
+        : preservedPeriods,
+    ...(preservedTeacherId !== undefined ? { assignedTeacherId: preservedTeacherId } : {}),
+    ...(existingNewCfg?.fixedPeriodIndices !== undefined
+      ? { fixedPeriodIndices: existingNewCfg.fixedPeriodIndices }
+      : oldSecCfg?.fixedPeriodIndices !== undefined
+      ? { fixedPeriodIndices: oldSecCfg.fixedPeriodIndices }
+      : {}),
+  };
+
+  const nextSections = cls.sections.map(s => {
+    if (s.id === sectionId) {
+      const nextSelectedList = Array.from(curIds);
+      return {
+        ...s,
+        selectedSubjectIds: subjects ? sortSubjectIdsForClass(cls, nextSelectedList, subjects) : nextSelectedList,
+        subjectConfigs: {
+          ...(s.subjectConfigs || {}),
+          [newSubjectId]: nextNewCfg,
+        },
+      };
+    }
+    if (siblingSeedIds && s.selectedSubjectIds === undefined) {
+      return {
+        ...s,
+        selectedSubjectIds: subjects ? sortSubjectIdsForClass(cls, siblingSeedIds, subjects) : [...siblingSeedIds],
+      };
+    }
+    return s;
+  });
+
+  return {
+    ...cls,
+    subjectRequirements: subjects ? sortClassRequirementsForClass(cls, nextReqs, subjects) : nextReqs,
+    sections: nextSections,
+  };
+}
+
+/**
+ * Replaces `oldSubjectId` with `newSubjectId` at the class-template level and updates section references cleanly.
+ */
+export function swapClassSubjectInClass(
+  cls: SchoolClass,
+  oldSubjectId: string,
+  newSubjectId: string,
+  teachers?: Teacher[],
+  subjects?: Subject[]
+): SchoolClass {
+  if (isPlayOrNursery(cls) || !oldSubjectId || !newSubjectId || oldSubjectId === newSubjectId) {
+    return cls;
+  }
+
+  const oldIdx = cls.subjectRequirements.findIndex(r => r.subjectId === oldSubjectId);
+  if (oldIdx < 0) return cls;
+  const oldReq = cls.subjectRequirements[oldIdx];
+  const alreadyHasNew = cls.subjectRequirements.some(r => r.subjectId === newSubjectId);
+
+  let nextReqs: SubjectRequirement[];
+  if (alreadyHasNew) {
+    nextReqs = cls.subjectRequirements.filter(r => r.subjectId !== oldSubjectId);
+  } else {
+    const oldTeacherValid =
+      oldReq.assignedTeacherId && teachers
+        ? teachers.find(t => t.id === oldReq.assignedTeacherId)?.subjectIds.includes(newSubjectId)
+        : false;
+    nextReqs = cls.subjectRequirements.map((r, idx) =>
+      idx === oldIdx
+        ? {
+            ...r,
+            subjectId: newSubjectId,
+            assignedTeacherId: oldTeacherValid ? r.assignedTeacherId : undefined,
+          }
+        : r
+    );
+  }
+
+  const nextSections = cls.sections.map(sec => {
+    let nextSelectedIds = sec.selectedSubjectIds;
+    if (sec.selectedSubjectIds) {
+      const hasOld = sec.selectedSubjectIds.includes(oldSubjectId);
+      const replaced = sec.selectedSubjectIds
+        .map(id => (id === oldSubjectId ? newSubjectId : id))
+        .filter((id, i, arr) => arr.indexOf(id) === i);
+      nextSelectedIds = hasOld ? replaced : sec.selectedSubjectIds;
+    }
+
+    let nextConfigs = sec.subjectConfigs ? { ...sec.subjectConfigs } : undefined;
+    if (nextConfigs && nextConfigs[oldSubjectId]) {
+      const oldCfg = nextConfigs[oldSubjectId];
+      if (!nextConfigs[newSubjectId]) {
+        const oldTeacherValid =
+          oldCfg.assignedTeacherId && teachers
+            ? teachers.find(t => t.id === oldCfg.assignedTeacherId)?.subjectIds.includes(newSubjectId)
+            : false;
+        nextConfigs[newSubjectId] = {
+          ...oldCfg,
+          periodsPerWeek:
+            oldCfg.periodsPerWeek && oldCfg.periodsPerWeek > 0
+              ? oldCfg.periodsPerWeek
+              : Math.max(1, oldReq.periodsPerWeek || 2),
+          assignedTeacherId: oldTeacherValid ? oldCfg.assignedTeacherId : '',
+        };
+      }
+      delete nextConfigs[oldSubjectId];
+    }
+
+    return {
+      ...sec,
+      ...(nextSelectedIds !== undefined
+        ? {
+            selectedSubjectIds: subjects
+              ? sortSubjectIdsForClass(cls, nextSelectedIds, subjects)
+              : nextSelectedIds,
+          }
+        : {}),
+      ...(nextConfigs !== undefined ? { subjectConfigs: nextConfigs } : {}),
+    };
+  });
+
+  return {
+    ...cls,
+    subjectRequirements: subjects ? sortClassRequirementsForClass(cls, nextReqs, subjects) : nextReqs,
+    sections: nextSections,
+  };
+}
+
 

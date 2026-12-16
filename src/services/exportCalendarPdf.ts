@@ -1,4 +1,3 @@
-import jsPDF from 'jspdf';
 import {
   AcademicCalendarDaySeed,
   CALENDAR_LEGEND_ITEMS,
@@ -11,6 +10,11 @@ import {
 } from '../data/academicCalendarRegistry';
 import { AcademicCalendarDoc, CalendarTrackColor } from '../types';
 import { loadSchoolLogoImage } from './logoAsset';
+import {
+  addCompressedCanvasPage,
+  createCompressedA4Pdf,
+  createScaledPdfCanvas,
+} from './pdfOptimize';
 
 const CANVAS_FONT_STACK = `'Plus Jakarta Sans', 'SutonnyMJ-Universal', 'Noto Serif Bengali', 'Noto Sans Bengali', sans-serif`;
 
@@ -209,7 +213,7 @@ export async function exportAcademicCalendarPdf(params: {
     effectiveByMonth.get(seed.month)?.set(seed.dayOfMonth, eff);
   }
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = createCompressedA4Pdf('landscape');
   const W = 2480;
   const H = 1754; // Exact A4 Landscape 297:210 aspect ratio
 
@@ -232,10 +236,7 @@ export async function exportAcademicCalendarPdf(params: {
   quarters.forEach((quarterNum, qIdx) => {
     if (qIdx > 0) doc.addPage();
 
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    const { canvas, ctx } = createScaledPdfCanvas(W, H, 0.9);
     if (!ctx) return;
 
     const quarterMonths = yearMonths.filter(m => m.quarter === quarterNum);
@@ -628,8 +629,7 @@ export async function exportAcademicCalendarPdf(params: {
       'right'
     );
 
-    const imgData = canvas.toDataURL('image/png');
-    doc.addImage(imgData, 'PNG', 0, 0, 297, 210);
+    addCompressedCanvasPage(doc, canvas, 297, 210, 0.87);
   });
 
   const quarterSuffix =

@@ -32,8 +32,34 @@ export async function loadSchoolLogoBytes(): Promise<Uint8Array | null> {
 export async function loadSchoolLogoDataUrl(): Promise<string | null> {
   if (typeof window === 'undefined' || typeof btoa === 'undefined') return null;
   if (!cachedDataUrlPromise) {
-    cachedDataUrlPromise = loadSchoolLogoBytes()
-      .then(bytes => {
+    cachedDataUrlPromise = loadSchoolLogoImage()
+      .then(async img => {
+        if (img && typeof document !== 'undefined') {
+          try {
+            const maxDim = 240;
+            const natW = img.naturalWidth || maxDim;
+            const natH = img.naturalHeight || maxDim;
+            const ratio = Math.min(1, maxDim / Math.max(natW, natH));
+            const w = Math.max(1, Math.round(natW * ratio));
+            const h = Math.max(1, Math.round(natH * ratio));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              const compressed = canvas.toDataURL('image/jpeg', 0.86);
+              canvas.width = 0;
+              canvas.height = 0;
+              return compressed;
+            }
+          } catch {
+            // Fall through to raw bytes fallback
+          }
+        }
+        const bytes = await loadSchoolLogoBytes();
         if (!bytes) return null;
         return `data:image/jpeg;base64,${arrayBufferToBase64(bytes.buffer as ArrayBuffer)}`;
       })

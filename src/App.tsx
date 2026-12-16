@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { saveAs } from 'file-saver';
 import {
   AcademicCalendarDoc,
@@ -58,6 +59,11 @@ import { isLegacyDraft2027Calendar } from './data/academicCalendar2027';
 import { detectAllConflicts } from './services/conflictDetector';
 import { generateSmartTimetable, autoFixRoutine, GenerationOptions, GenerationResult } from './services/routineGenerator';
 import { syncTeacherAssignmentsToClasses, syncClassesToTeachers } from './services/teacherSubjectSync';
+import {
+  normalizeSubjectCatalogAndOrder,
+  sortClassRequirementsForClass,
+  sortSubjectIdsForClass,
+} from './services/subjectCatalogNormalizer';
 import { useAuth } from './context/AuthContext';
 import {
   bulkImportLessonPlansToCloud,
@@ -188,6 +194,36 @@ function getTeacherDeepLinkFromUrl(): { tab?: WorkspaceTab; teacherId?: string }
   return {};
 }
 
+const WORKSPACE_TAB_ORDER: WorkspaceTab[] = [
+  'live',
+  'classes',
+  'teachers',
+  'master',
+  'annual-plan',
+  'academic-calendar',
+  'proxy',
+  'conflicts',
+  'control-panel',
+];
+
+const TAB_PANEL_VARIANTS = {
+  enter: (dir: number) => ({
+    opacity: 0,
+    x: dir * 10,
+    y: 4,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    y: 0,
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    x: dir * -8,
+    y: -2,
+  }),
+};
+
 export default function App() {
   const {
     firebaseUser,
@@ -305,8 +341,31 @@ export default function App() {
 
   const initialDeepLink = useMemo(() => getTeacherDeepLinkFromUrl(), []);
 
-  // Active workspace tab
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => initialDeepLink.tab || 'classes');
+  // Active workspace tab with directional transition tracking
+  const [{ tab: activeTab, dir: tabDirection }, setActiveTabState] = useState<{
+    tab: WorkspaceTab;
+    dir: number;
+  }>(() => ({
+    tab: initialDeepLink.tab || 'classes',
+    dir: 1,
+  }));
+
+  const setActiveTab = useCallback(
+    (nextOrUpdater: WorkspaceTab | ((prev: WorkspaceTab) => WorkspaceTab)) => {
+      setActiveTabState(prev => {
+        const nextTab =
+          typeof nextOrUpdater === 'function' ? nextOrUpdater(prev.tab) : nextOrUpdater;
+        if (nextTab === prev.tab) return prev;
+        const prevIdx = WORKSPACE_TAB_ORDER.indexOf(prev.tab);
+        const nextIdx = WORKSPACE_TAB_ORDER.indexOf(nextTab);
+        return {
+          tab: nextTab,
+          dir: nextIdx >= prevIdx ? 1 : -1,
+        };
+      });
+    },
+    []
+  );
 
   // Selected class and section
   const [selectedClassId, setSelectedClassId] = useState<string>(() => data.classes[0]?.id || 'cls-play');
@@ -448,6 +507,9 @@ export default function App() {
     }
   }, [activeTab, selectedTeacherId, secretRouteRequested]);
 
+  const subjectCatalogCloudSyncedRef = useRef(false);
+  const [needsSubjectCatalogCloudSync, setNeedsSubjectCatalogCloudSync] = useState(false);
+
   const applyMergedCloudState = useCallback(() => {
     const meta = cloudMetaRef.current;
     const sched = cloudSchedRef.current;
@@ -464,10 +526,25 @@ export default function App() {
         return publicOnly as Teacher;
       });
 
-      const next: AppState = {
-        classes: meta?.classes && meta.classes.length > 0 ? meta.classes : prev.classes,
+      const rawClasses = meta?.classes && meta.classes.length > 0 ? meta.classes : prev.classes;
+      const rawSubjects = meta?.subjects && meta.subjects.length > 0 ? meta.subjects : prev.subjects;
+      const rawEntries = sched?.entries ? sched.entries : prev.entries;
+
+      const normalizedCatalog = normalizeSubjectCatalogAndOrder({
+        subjects: rawSubjects,
+        classes: rawClasses,
         teachers: mergedTeachers,
-        subjects: meta?.subjects && meta.subjects.length > 0 ? meta.subjects : prev.subjects,
+        entries: rawEntries,
+      });
+
+      if (normalizedCatalog.didChange && !subjectCatalogCloudSyncedRef.current) {
+        setNeedsSubjectCatalogCloudSync(true);
+      }
+
+      const next: AppState = {
+        classes: normalizedCatalog.classes,
+        teachers: normalizedCatalog.teachers,
+        subjects: normalizedCatalog.subjects,
         settings: meta?.settings
           ? {
               schoolEiin: '140715',
@@ -475,7 +552,7 @@ export default function App() {
               ...meta.settings,
             }
           : prev.settings,
-        entries: sched?.entries ? sched.entries : prev.entries,
+        entries: normalizedCatalog.entries,
       };
       latestDataRef.current = next;
       saveStoredData(next);
@@ -604,6 +681,37 @@ export default function App() {
         console.error('Failed to auto-update 2027 academic calendar in cloud:', err);
       });
   }, [needsLegacy2027CloudSync, authReady, canEdit, email, firebaseUser, displayName, isSuperAdmin]);
+
+  useEffect(() => {
+    if (
+      !needsSubjectCatalogCloudSync ||
+      subjectCatalogCloudSyncedRef.current ||
+      !authReady ||
+      !canEdit ||
+      !email ||
+      !metaReceivedRef.current ||
+      !schedReceivedRef.current
+    ) {
+      return;
+    }
+    subjectCatalogCloudSyncedRef.current = true;
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    void saveRoutineToCloud({
+      state: latestDataRef.current,
+      actorEmail: email,
+      actorName: displayName,
+      actorRole,
+      auditAction: 'subject_update',
+      auditSummary: 'বিষয়গুলোর বানান সংশোধন, ডুপ্লিকেট মার্জ ও শ্রেণি অনুযায়ী বিন্যাস আপডেট',
+    })
+      .then(() => {
+        setNeedsSubjectCatalogCloudSync(false);
+      })
+      .catch(err => {
+        subjectCatalogCloudSyncedRef.current = false;
+        console.error('Failed to auto-sync normalized subject catalog to cloud:', err);
+      });
+  }, [needsSubjectCatalogCloudSync, authReady, canEdit, email, displayName, isSuperAdmin]);
 
   useEffect(() => {
     if (!canEdit) {
@@ -1222,9 +1330,23 @@ export default function App() {
             return e;
           });
 
+        const orderedClasses = updatedClasses.map(cls =>
+          cls.numericGrade <= -1 || cls.id === 'cls-play' || cls.id === 'cls-nursery'
+            ? cls
+            : {
+                ...cls,
+                subjectRequirements: sortClassRequirementsForClass(cls, cls.subjectRequirements, prev.subjects),
+                sections: cls.sections.map(sec =>
+                  sec.selectedSubjectIds
+                    ? { ...sec, selectedSubjectIds: sortSubjectIdsForClass(cls, sec.selectedSubjectIds, prev.subjects) }
+                    : sec
+                ),
+              }
+        );
+
         return {
           ...prev,
-          classes: updatedClasses,
+          classes: orderedClasses,
           teachers: syncedTeachers,
           entries: filteredEntries,
         };
@@ -1332,7 +1454,37 @@ export default function App() {
 
         const nextSections = cls.sections.map(sec => {
           if (sec.id === sectionId) {
-            return { ...sec, selectedSubjectIds };
+            const activeIdsToEnable =
+              selectedSubjectIds !== undefined
+                ? selectedSubjectIds
+                : nextReqs.map(r => r.subjectId);
+            let nextConfigs = sec.subjectConfigs ? { ...sec.subjectConfigs } : undefined;
+            let configsChanged = false;
+            activeIdsToEnable.forEach(subId => {
+              const cfg = nextConfigs?.[subId];
+              const baseReq = nextReqs.find(r => r.subjectId === subId);
+              const effPeriods =
+                cfg?.periodsPerWeek !== undefined
+                  ? cfg.periodsPerWeek
+                  : baseReq?.periodsPerWeek ?? 0;
+              if (effPeriods <= 0) {
+                const restored =
+                  baseReq && baseReq.periodsPerWeek > 0 ? baseReq.periodsPerWeek : 2;
+                nextConfigs = {
+                  ...(nextConfigs || {}),
+                  [subId]: {
+                    ...(cfg || {}),
+                    periodsPerWeek: restored,
+                  },
+                };
+                configsChanged = true;
+              }
+            });
+            return {
+              ...sec,
+              selectedSubjectIds,
+              ...(configsChanged && nextConfigs ? { subjectConfigs: nextConfigs } : {}),
+            };
           }
           // Preserve sibling sections' previous default subjects when a new subject is added exclusively for another section
           if (siblingSeedIds && sec.selectedSubjectIds === undefined) {
@@ -1343,8 +1495,12 @@ export default function App() {
 
         return {
           ...cls,
-          subjectRequirements: nextReqs,
-          sections: nextSections,
+          subjectRequirements: sortClassRequirementsForClass(cls, nextReqs, prev.subjects),
+          sections: nextSections.map(sec =>
+            sec.selectedSubjectIds
+              ? { ...sec, selectedSubjectIds: sortSubjectIdsForClass(cls, sec.selectedSubjectIds, prev.subjects) }
+              : sec
+          ),
         };
       });
 
@@ -1384,9 +1540,13 @@ export default function App() {
             const prevConfigs = sec.subjectConfigs || {};
             const curCfg = prevConfigs[subjectId] || {};
             const nextPeriods =
-              patch.periodsPerWeek !== undefined
-                ? Math.max(0, Math.min(12, patch.periodsPerWeek))
-                : curCfg.periodsPerWeek ?? baseReq?.periodsPerWeek ?? 4;
+              patch.periodsPerWeek !== undefined && Number.isFinite(patch.periodsPerWeek)
+                ? Math.max(1, Math.min(12, Math.floor(patch.periodsPerWeek)))
+                : curCfg.periodsPerWeek && curCfg.periodsPerWeek > 0
+                ? curCfg.periodsPerWeek
+                : baseReq?.periodsPerWeek && baseReq.periodsPerWeek > 0
+                ? baseReq.periodsPerWeek
+                : 4;
             const nextTeacherId =
               patch.assignedTeacherId !== undefined
                 ? patch.assignedTeacherId
@@ -2645,6 +2805,7 @@ export default function App() {
       : 'relative min-h-screen bg-[#ede6d4] md:bg-[#e5decb] md:py-4 md:px-4 font-sans transition-colors';
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       className={
         isMobileView
@@ -2774,6 +2935,7 @@ export default function App() {
       >
         {isDesktopView && (
           <WorkspaceSidebar
+            activeTab={activeTab}
             totalClasses={data.classes.length}
             totalTeachers={data.teachers.length}
             totalEntries={data.entries.length}
@@ -2796,6 +2958,16 @@ export default function App() {
         )}
 
         <main className="flex-1 min-w-0">
+          <AnimatePresence mode="wait" initial={false} custom={tabDirection}>
+            <motion.div
+              key={routeAccessDenied ? 'access-denied' : activeTab}
+              custom={tabDirection}
+              variants={TAB_PANEL_VARIANTS}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: 0.17, ease: [0.22, 1, 0.36, 1] }}
+            >
           {routeAccessDenied ? (
             <div className="bg-white/88 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-rose-200 dark:border-rose-900/70 p-8 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
               <div className="w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
@@ -2956,6 +3128,7 @@ export default function App() {
                   workingDays={data.settings.workingDays}
                   periodTimings={data.settings.periodTimings}
                   entries={data.entries}
+                  settings={data.settings}
                   onOpenEditSlot={(classId, sectionId, day, periodIndex) => {
                     if (canEdit) setEditSlot({ classId, sectionId, day, periodIndex });
                   }}
@@ -3113,6 +3286,8 @@ export default function App() {
               )}
             </>
           )}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
@@ -3297,7 +3472,21 @@ export default function App() {
             initialClassId={selectedClassId}
             onUpdateSubjects={updated =>
               commitData(
-                prev => ({ ...prev, subjects: updated }),
+                prev => {
+                  const normalized = normalizeSubjectCatalogAndOrder({
+                    subjects: updated,
+                    classes: prev.classes,
+                    teachers: prev.teachers,
+                    entries: prev.entries,
+                  });
+                  return {
+                    ...prev,
+                    subjects: normalized.subjects,
+                    classes: normalized.classes,
+                    teachers: normalized.teachers,
+                    entries: normalized.entries,
+                  };
+                },
                 'বিষয়ের তালিকা আপডেট হয়েছে।',
                 'subject_update',
                 `বিষয়ের তালিকা আপডেট (${updated.length}টি বিষয়)`
@@ -3398,5 +3587,6 @@ export default function App() {
       <OfflineIndicator />
       </div>
     </div>
+    </MotionConfig>
   );
 }

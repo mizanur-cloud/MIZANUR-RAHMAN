@@ -16,14 +16,20 @@ import {
   AlertCircle,
   AlertTriangle,
   Clock,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { syncTeacherAssignmentsToClasses, syncClassesToTeachers } from '../services/teacherSubjectSync';
 import {
   getEffectiveSectionRequirements,
   getEffectiveSubjectFixedPeriods,
   isPlayOrNursery,
+  isSubjectSelectedForSection,
   isTeacherBlockTeacher,
+  swapClassSubjectInClass,
+  swapSectionSubjectInClass,
+  toggleSectionSubjectInClass,
 } from '../services/parallelSubjects';
+import { sortClassRequirementsForClass, sortSubjectsForClass } from '../services/subjectCatalogNormalizer';
 import { useViewMode } from '../context/ViewModeContext';
 
 interface SubjectManagementModalProps {
@@ -112,6 +118,7 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   const [addSubjectIdToClass, setAddSubjectIdToClass] = useState<string>('');
   const [addSubjectPeriods, setAddSubjectPeriods] = useState<number>(5);
   const [addSubjectTeacherId, setAddSubjectTeacherId] = useState<string>('');
+  const [swappingRowSubjectId, setSwappingRowSubjectId] = useState<string | null>(null);
 
   const teachingPeriods = periodTimings.filter(p => !p.isBreak && !p.isLocked);
 
@@ -208,6 +215,7 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   // 3. Add Subject to Active Class
   const handleAddSubjectToClass = () => {
     if (!addSubjectIdToClass) return;
+    const safePeriods = Math.max(1, Math.min(12, Math.floor(addSubjectPeriods || 2)));
 
     const existingIdx = activeClass.subjectRequirements.findIndex(
       r => r.subjectId === addSubjectIdToClass
@@ -217,22 +225,41 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
     if (existingIdx >= 0) {
       newReqs[existingIdx] = {
         subjectId: addSubjectIdToClass,
-        periodsPerWeek: addSubjectPeriods,
+        periodsPerWeek: safePeriods,
         assignedTeacherId: addSubjectTeacherId || undefined,
       };
     } else {
       newReqs.push({
         subjectId: addSubjectIdToClass,
-        periodsPerWeek: addSubjectPeriods,
+        periodsPerWeek: safePeriods,
         assignedTeacherId: addSubjectTeacherId || undefined,
       });
     }
 
     const updatedClasses = classes.map(c => {
-      if (c.id === activeClass.id) {
-        return { ...c, subjectRequirements: newReqs };
-      }
-      return c;
+      if (c.id !== activeClass.id) return c;
+      const nextSections = c.sections.map(sec => {
+        if (selectedSectionScopeId !== '__class__' && sec.id === selectedSectionScopeId) {
+          const nextSelected = sec.selectedSubjectIds
+            ? Array.from(new Set([...sec.selectedSubjectIds, addSubjectIdToClass]))
+            : undefined;
+          const nextConfigs = {
+            ...(sec.subjectConfigs || {}),
+            [addSubjectIdToClass]: {
+              ...(sec.subjectConfigs?.[addSubjectIdToClass] || {}),
+              periodsPerWeek: safePeriods,
+              ...(addSubjectTeacherId ? { assignedTeacherId: addSubjectTeacherId } : {}),
+            },
+          };
+          return {
+            ...sec,
+            ...(nextSelected !== undefined ? { selectedSubjectIds: nextSelected } : {}),
+            subjectConfigs: nextConfigs,
+          };
+        }
+        return sec;
+      });
+      return { ...c, subjectRequirements: newReqs, sections: nextSections };
     });
 
     onUpdateClasses(updatedClasses);
@@ -247,6 +274,29 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
     setAddSubjectIdToClass('');
     setAddSubjectTeacherId('');
+  };
+
+  // 3b. Swap/Change an existing subject row to another subject (Class-wide or Section-only)
+  const handleSwapSubject = (oldSubjectId: string, newSubjectId: string, sectionId?: string) => {
+    if (!activeClass || !newSubjectId || oldSubjectId === newSubjectId) {
+      setSwappingRowSubjectId(null);
+      return;
+    }
+    const updatedClass = sectionId
+      ? swapSectionSubjectInClass(activeClass, sectionId, oldSubjectId, newSubjectId, teachers, subjects)
+      : swapClassSubjectInClass(activeClass, oldSubjectId, newSubjectId, teachers, subjects);
+    const updatedClasses = classes.map(c => (c.id === activeClass.id ? updatedClass : c));
+    onUpdateClasses(updatedClasses);
+    if (onUpdateTeachers) {
+      onUpdateTeachers(syncClassesToTeachers(updatedClasses, teachers));
+    }
+    const oldSub = subjects.find(s => s.id === oldSubjectId);
+    const newSub = subjects.find(s => s.id === newSubjectId);
+    setDeleteNotice(
+      `বিষয় "${oldSub?.name || ''}" পরিবর্তন করে "${newSub?.name || ''}" সেট করা হয়েছে।`
+    );
+    setTimeout(() => setDeleteNotice(''), 4000);
+    setSwappingRowSubjectId(null);
   };
 
   // 4. Update Periods, Teacher, or Fixed Period Restriction for Class Subject
@@ -323,9 +373,12 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
   // Active class assigned subjects vs unassigned available subjects
   const assignedSubjectIds = new Set(activeClass?.subjectRequirements.map(r => r.subjectId));
-  const availableSubjectsForClass = subjects.filter(
-    s => !assignedSubjectIds.has(s.id) && s.id !== 'sub-block-play-nur'
-  );
+  const availableSubjectsForClass = activeClass
+    ? sortSubjectsForClass(
+        activeClass,
+        subjects.filter(s => !assignedSubjectIds.has(s.id) && s.id !== 'sub-block-play-nur')
+      )
+    : [];
 
   // Filtered subjects list for search
   const filteredSubjects = subjects.filter(
@@ -723,7 +776,11 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                             : [];
                           const secSelectedSet = new Set(secEffReqs.map(r => r.subjectId));
 
-                          return activeClass.subjectRequirements.map(req => {
+                          return sortClassRequirementsForClass(
+                            activeClass,
+                            activeClass.subjectRequirements,
+                            subjects
+                          ).map(req => {
                             const subject = subjectMap.get(req.subjectId);
                             const nonBlockTeachers = teachers.filter(t => !isTeacherBlockTeacher(t, classes));
                             const qualifiedTeachers = nonBlockTeachers.filter(t =>
@@ -831,69 +888,134 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
                             const toggleSecSubject = () => {
                               if (!scopedSection) return;
-                              const allIds = activeClass.subjectRequirements.map(r => r.subjectId);
-                              const nextSet = new Set(
-                                scopedSection.selectedSubjectIds !== undefined
-                                  ? scopedSection.selectedSubjectIds
-                                  : allIds
+                              const updatedClass = toggleSectionSubjectInClass(
+                                activeClass,
+                                scopedSection.id,
+                                req.subjectId,
+                                undefined,
+                                2,
+                                subjects
                               );
-                              if (nextSet.has(req.subjectId)) nextSet.delete(req.subjectId);
-                              else nextSet.add(req.subjectId);
                               const updatedClasses = classes.map(c =>
-                                c.id === activeClass.id
-                                  ? {
-                                      ...c,
-                                      sections: c.sections.map(s =>
-                                        s.id === scopedSection.id
-                                          ? { ...s, selectedSubjectIds: Array.from(nextSet) }
-                                          : s
-                                      ),
-                                    }
-                                  : c
+                                c.id === activeClass.id ? updatedClass : c
                               );
                               onUpdateClasses(updatedClasses);
                             };
+
+                            const isSwappingThis = swappingRowSubjectId === req.subjectId;
+                            const swappableSubjects = subjects.filter(s => {
+                              if (s.id === 'sub-block-play-nur' || s.id === req.subjectId) return false;
+                              return scopedSection
+                                ? !isSubjectSelectedForSection(activeClass, scopedSection.id, s.id)
+                                : !activeClass.subjectRequirements.some(r => r.subjectId === s.id);
+                            });
 
                             return (
                               <div
                                 key={req.subjectId}
                                 className={`p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40 space-y-2.5 ${
-                                  scopedSection && !isSecSelected ? 'opacity-55' : ''
+                                  scopedSection && !isSecSelected ? 'opacity-75' : ''
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    {scopedSection && (
+                                  {scopedSection ? (
+                                    <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer py-0.5">
                                       <input
                                         type="checkbox"
                                         checked={isSecSelected}
                                         onChange={toggleSecSubject}
                                         className="w-4 h-4 rounded text-[#145343] border-slate-300 shrink-0"
                                       />
-                                    )}
-                                    <span
-                                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                                      style={{ backgroundColor: subject?.color || '#145343' }}
-                                    />
-                                    <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                                      {subject?.name || 'Unknown Subject'}
-                                    </span>
-                                    <span className="text-[10px] text-slate-400 font-mono shrink-0">
-                                      [{subject?.code}]
-                                    </span>
-                                  </div>
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: subject?.color || '#145343' }}
+                                      />
+                                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                        {subject?.name || 'Unknown Subject'}
+                                      </span>
+                                      <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                        [{subject?.code}]
+                                      </span>
+                                    </label>
+                                  ) : (
+                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: subject?.color || '#145343' }}
+                                      />
+                                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                        {subject?.name || 'Unknown Subject'}
+                                      </span>
+                                      <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                        [{subject?.code}]
+                                      </span>
+                                    </div>
+                                  )}
 
-                                  {!scopedSection && (
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {swappableSubjects.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setSwappingRowSubjectId(prev =>
+                                            prev === req.subjectId ? null : req.subjectId
+                                          )
+                                        }
+                                        title="বিষয় পরিবর্তন করুন"
+                                        className={`px-2 py-1 text-[11px] rounded-lg border flex items-center gap-1 font-semibold transition-colors ${
+                                          isSwappingThis
+                                            ? 'bg-[#145343] text-white border-[#145343]'
+                                            : 'text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#145343]'
+                                        }`}
+                                      >
+                                        <ArrowLeftRight className="w-3 h-3" />
+                                        <span>বদল</span>
+                                      </button>
+                                    )}
+                                    {!scopedSection && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveSubjectFromClass(req.subjectId)}
+                                        className="px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg flex items-center gap-1 shrink-0 font-semibold"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>মুছুন</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isSwappingThis && (
+                                  <div className="flex items-center gap-1.5 pt-1 border-t border-slate-200 dark:border-slate-700">
+                                    <select
+                                      defaultValue=""
+                                      onChange={e => {
+                                        if (e.target.value) {
+                                          handleSwapSubject(
+                                            req.subjectId,
+                                            e.target.value,
+                                            scopedSection?.id
+                                          );
+                                        }
+                                      }}
+                                      className="flex-1 min-w-0 px-2 py-1.5 text-xs bg-white dark:bg-slate-800 border border-[#bfd5cc] dark:border-emerald-700 rounded-lg text-slate-800 dark:text-slate-100"
+                                    >
+                                      <option value="">— নতুন বিষয় নির্বাচন করুন —</option>
+                                      {swappableSubjects.map(cand => (
+                                        <option key={cand.id} value={cand.id}>
+                                          {cand.name} ({cand.code})
+                                        </option>
+                                      ))}
+                                    </select>
                                     <button
                                       type="button"
-                                      onClick={() => handleRemoveSubjectFromClass(req.subjectId)}
-                                      className="px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg flex items-center gap-1 shrink-0 font-semibold"
+                                      onClick={() => setSwappingRowSubjectId(null)}
+                                      className="px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                      <span>মুছুন</span>
+                                      বাতিল
                                     </button>
-                                  )}
-                                </div>
+                                  </div>
+                                )}
 
                                 <div className="flex items-center gap-2">
                                   <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1 shrink-0">
@@ -1016,7 +1138,11 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                               : [];
                             const secSelectedSet = new Set(secEffReqs.map(r => r.subjectId));
 
-                            return activeClass.subjectRequirements.map(req => {
+                            return sortClassRequirementsForClass(
+                              activeClass,
+                              activeClass.subjectRequirements,
+                              subjects
+                            ).map(req => {
                               const subject = subjectMap.get(req.subjectId);
                               const nonBlockTeachers = teachers.filter(t => !isTeacherBlockTeacher(t, classes));
                               const qualifiedTeachers = nonBlockTeachers.filter(t =>
@@ -1126,59 +1252,105 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
                               const toggleSecSubject = () => {
                                 if (!scopedSection) return;
-                                const allIds = activeClass.subjectRequirements.map(r => r.subjectId);
-                                const nextSet = new Set(
-                                  scopedSection.selectedSubjectIds !== undefined
-                                    ? scopedSection.selectedSubjectIds
-                                    : allIds
+                                const updatedClass = toggleSectionSubjectInClass(
+                                  activeClass,
+                                  scopedSection.id,
+                                  req.subjectId
                                 );
-                                if (nextSet.has(req.subjectId)) nextSet.delete(req.subjectId);
-                                else nextSet.add(req.subjectId);
                                 const updatedClasses = classes.map(c =>
-                                  c.id === activeClass.id
-                                    ? {
-                                        ...c,
-                                        sections: c.sections.map(s =>
-                                          s.id === scopedSection.id
-                                            ? { ...s, selectedSubjectIds: Array.from(nextSet) }
-                                            : s
-                                        ),
-                                      }
-                                    : c
+                                  c.id === activeClass.id ? updatedClass : c
                                 );
                                 onUpdateClasses(updatedClasses);
                               };
+
+                              const isSwappingThis = swappingRowSubjectId === req.subjectId;
+                              const swappableSubjects = subjects.filter(s => {
+                                if (s.id === 'sub-block-play-nur' || s.id === req.subjectId) return false;
+                                return scopedSection
+                                  ? !isSubjectSelectedForSection(activeClass, scopedSection.id, s.id)
+                                  : !activeClass.subjectRequirements.some(r => r.subjectId === s.id);
+                              });
 
                               return (
                                 <tr
                                   key={req.subjectId}
                                   className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors ${
-                                    scopedSection && !isSecSelected ? 'opacity-50' : ''
+                                    scopedSection && !isSecSelected ? 'opacity-70' : ''
                                   }`}
                                 >
                                   <td className="py-2.5 px-3">
-                                    <div className="flex items-center gap-2">
-                                      {scopedSection && (
-                                        <input
-                                          type="checkbox"
-                                          checked={isSecSelected}
-                                          onChange={toggleSecSubject}
-                                          className="w-3.5 h-3.5 rounded text-[#145343] border-slate-300 shrink-0"
-                                          title="এই সেকশনে বিষয়টি চালু/বন্ধ করুন"
-                                        />
-                                      )}
-                                      <span
-                                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                                        style={{ backgroundColor: subject?.color || '#145343' }}
-                                      />
-                                      <div>
-                                        <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                          {subject?.name || 'Unknown Subject'}
-                                        </span>
-                                        <span className="ml-1.5 text-[10px] text-slate-400 font-mono">
-                                          [{subject?.code}]
-                                        </span>
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center gap-2">
+                                        {scopedSection ? (
+                                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                                            <input
+                                              type="checkbox"
+                                              checked={isSecSelected}
+                                              onChange={toggleSecSubject}
+                                              className="w-3.5 h-3.5 rounded text-[#145343] border-slate-300 shrink-0"
+                                              title="এই সেকশনে বিষয়টি চালু/বন্ধ করুন"
+                                            />
+                                            <span
+                                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                                              style={{ backgroundColor: subject?.color || '#145343' }}
+                                            />
+                                            <div className="truncate">
+                                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                                {subject?.name || 'Unknown Subject'}
+                                              </span>
+                                              <span className="ml-1.5 text-[10px] text-slate-400 font-mono">
+                                                [{subject?.code}]
+                                              </span>
+                                            </div>
+                                          </label>
+                                        ) : (
+                                          <>
+                                            <span
+                                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                                              style={{ backgroundColor: subject?.color || '#145343' }}
+                                            />
+                                            <div>
+                                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                                {subject?.name || 'Unknown Subject'}
+                                              </span>
+                                              <span className="ml-1.5 text-[10px] text-slate-400 font-mono">
+                                                [{subject?.code}]
+                                              </span>
+                                            </div>
+                                          </>
+                                        )}
                                       </div>
+                                      {isSwappingThis && (
+                                        <div className="flex items-center gap-1.5">
+                                          <select
+                                            defaultValue=""
+                                            onChange={e => {
+                                              if (e.target.value) {
+                                                handleSwapSubject(
+                                                  req.subjectId,
+                                                  e.target.value,
+                                                  scopedSection?.id
+                                                );
+                                              }
+                                            }}
+                                            className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white dark:bg-slate-800 border border-[#bfd5cc] dark:border-emerald-700 rounded text-slate-800 dark:text-slate-100"
+                                          >
+                                            <option value="">— নতুন বিষয় নির্বাচন —</option>
+                                            {swappableSubjects.map(cand => (
+                                              <option key={cand.id} value={cand.id}>
+                                                {cand.name} ({cand.code})
+                                              </option>
+                                            ))}
+                                          </select>
+                                          <button
+                                            type="button"
+                                            onClick={() => setSwappingRowSubjectId(null)}
+                                            className="px-1.5 py-1 text-[10px] text-slate-500 hover:text-slate-800"
+                                          >
+                                            বাতিল
+                                          </button>
+                                        </div>
+                                      )}
                                     </div>
                                   </td>
 
@@ -1285,23 +1457,39 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                                     )}
                                   </td>
 
-                                  {/* Remove Button from Class */}
+                                  {/* Swap / Remove Actions */}
                                   <td className="py-2 px-3 text-right">
-                                    {!scopedSection ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveSubjectFromClass(req.subjectId)}
-                                        title={`"${subject?.name || 'বিষয়'}" কে ${activeClass.name} শ্রেণি থেকে মুছে ফেলুন`}
-                                        className="px-2.5 py-1 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg transition-colors flex items-center gap-1 ml-auto font-medium"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                        <span>মুছুন</span>
-                                      </button>
-                                    ) : (
-                                      <span className="text-[10px] font-medium text-[#145343] dark:text-emerald-400">
-                                        {scopedSection.name}
-                                      </span>
-                                    )}
+                                    <div className="flex items-center justify-end gap-1">
+                                      {swappableSubjects.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setSwappingRowSubjectId(prev =>
+                                              prev === req.subjectId ? null : req.subjectId
+                                            )
+                                          }
+                                          title="বিষয় পরিবর্তন করুন"
+                                          className={`p-1 rounded-lg border transition-colors ${
+                                            isSwappingThis
+                                              ? 'bg-[#145343] text-white border-[#145343]'
+                                              : 'text-slate-500 hover:text-[#145343] border-slate-200 dark:border-slate-700'
+                                          }`}
+                                        >
+                                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                      {!scopedSection ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveSubjectFromClass(req.subjectId)}
+                                          title={`"${subject?.name || 'বিষয়'}" কে ${activeClass.name} শ্রেণি থেকে মুছে ফেলুন`}
+                                          className="px-2 py-1 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-lg transition-colors flex items-center gap-1 font-medium"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                          <span>মুছুন</span>
+                                        </button>
+                                      ) : null}
+                                    </div>
                                   </td>
                                 </tr>
                               );

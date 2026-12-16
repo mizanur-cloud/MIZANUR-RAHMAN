@@ -38,6 +38,7 @@ import { resolveLiveSlotStatus } from '../services/livePeriodClock';
 import { exportSectionDocx } from '../services/exportDocx';
 import { exportSectionPdf } from '../services/exportPdf';
 import { AppState } from '../services/storage';
+import { sortClassRequirementsForClass } from '../services/subjectCatalogNormalizer';
 import {
   getEffectiveSectionRequirements,
   getEffectiveSubjectFixedPeriods,
@@ -47,6 +48,7 @@ import {
   isHinduReligionSubject,
   isIslamReligionSubject,
   isPlayOrNursery,
+  isSubjectSelectedForSection,
   isTeacherBlockTeacher,
 } from '../services/parallelSubjects';
 
@@ -138,6 +140,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
   const [isEditingRoom, setIsEditingRoom] = useState(false);
   const [roomDraft, setRoomDraft] = useState('');
   const [isEditingClassTeacher, setIsEditingClassTeacher] = useState(false);
+  const [secPeriodDrafts, setSecPeriodDrafts] = useState<Record<string, string>>({});
   const { isMobileView } = useViewMode();
   const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('cards');
   const [mobileDay, setMobileDay] = useState<DayOfWeek>(() => {
@@ -156,6 +159,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
     setIsEditingRoom(false);
     setRoomDraft(selectedSection?.roomNumber || '');
     setIsEditingClassTeacher(false);
+    setSecPeriodDrafts({});
   }, [selectedClass?.id, selectedSection?.id, selectedSection?.roomNumber, selectedSection?.classTeacherId]);
 
   const commitRoomEdit = () => {
@@ -282,13 +286,16 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
 
   const handleToggleSubjectForActiveSection = (subjectId: string) => {
     if (!selectedClass || !selectedSection || !onUpdateSectionSubjects) return;
-    const allClassSubIds = selectedClass.subjectRequirements.map(r => r.subjectId);
+    const currentlySelected = isSubjectSelectedForSection(selectedClass, selectedSection.id, subjectId);
+    const activeBaseIds = selectedClass.subjectRequirements
+      .filter(r => isSubjectSelectedForSection(selectedClass, selectedSection.id, r.subjectId))
+      .map(r => r.subjectId);
     const curSet = new Set(
       selectedSection.selectedSubjectIds !== undefined
         ? selectedSection.selectedSubjectIds
-        : allClassSubIds
+        : activeBaseIds
     );
-    if (curSet.has(subjectId)) {
+    if (currentlySelected) {
       curSet.delete(subjectId);
     } else {
       curSet.add(subjectId);
@@ -1715,7 +1722,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {selectedClass.subjectRequirements.map(req => {
+              {sortClassRequirementsForClass(selectedClass, selectedClass.subjectRequirements, subjects).map(req => {
                 const sub = subjectMap.get(req.subjectId);
                 if (!sub) return null;
                 const isSelected = selectedSectionSubSet.has(req.subjectId);
@@ -1748,27 +1755,44 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                         />
                         <span className="font-semibold truncate">{sub.name}</span>
                       </label>
-                      {isSelected && onUpdateSectionSubjectConfig && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <input
-                            type="number"
-                            min={1}
-                            max={12}
-                            value={secPeriods}
-                            onChange={e =>
-                              onUpdateSectionSubjectConfig(
-                                selectedClass.id,
-                                selectedSection.id,
-                                req.subjectId,
-                                { periodsPerWeek: Number(e.target.value) }
-                              )
-                            }
-                            className="w-12 px-1.5 py-0.5 text-center font-mono text-[11px] font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white"
-                            title="Weekly periods for this section only"
-                          />
-                          <span className="text-[10px] text-slate-400">/wk</span>
-                        </div>
-                      )}
+                      {isSelected && onUpdateSectionSubjectConfig && (() => {
+                        const secDraftKey = `${selectedSection.id}__${req.subjectId}`;
+                        const periodVal =
+                          secDraftKey in secPeriodDrafts ? secPeriodDrafts[secDraftKey] : String(secPeriods);
+                        return (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <input
+                              type="number"
+                              min={1}
+                              max={12}
+                              value={periodVal}
+                              onChange={e => {
+                                const raw = e.target.value;
+                                setSecPeriodDrafts(prev => ({ ...prev, [secDraftKey]: raw }));
+                                const parsed = Number(raw);
+                                if (raw !== '' && Number.isFinite(parsed) && parsed >= 1) {
+                                  onUpdateSectionSubjectConfig(
+                                    selectedClass.id,
+                                    selectedSection.id,
+                                    req.subjectId,
+                                    { periodsPerWeek: Math.min(12, Math.floor(parsed)) }
+                                  );
+                                }
+                              }}
+                              onBlur={() => {
+                                setSecPeriodDrafts(prev => {
+                                  const next = { ...prev };
+                                  delete next[secDraftKey];
+                                  return next;
+                                });
+                              }}
+                              className="w-12 px-1.5 py-0.5 text-center font-mono text-[11px] font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white tabular-nums"
+                              title="Weekly periods for this section only"
+                            />
+                            <span className="text-[10px] text-slate-400">/wk</span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {isSelected && onUpdateSectionSubjectConfig && (

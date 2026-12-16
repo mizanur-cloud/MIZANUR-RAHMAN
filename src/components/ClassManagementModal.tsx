@@ -10,14 +10,18 @@ import {
   Teacher,
 } from '../types';
 import { INITIAL_SETTINGS } from '../data/initialData';
-import { X, Plus, Trash2, Check, BookOpen, Layers, Calendar, AlertTriangle, CheckSquare, MapPin } from 'lucide-react';
+import { X, Plus, Trash2, Check, BookOpen, Layers, Calendar, AlertTriangle, CheckSquare, MapPin, ArrowLeftRight } from 'lucide-react';
 import { BENGALI_DAY_NAMES, getExtendedDayForSection, isSeventhPeriodDisabled } from '../services/scheduleTiers';
 import {
   getEffectiveSectionRequirements,
   getEffectiveSubjectFixedPeriods,
   isPlayOrNursery,
+  isSubjectSelectedForSection,
   isTeacherBlockTeacher,
+  swapSectionSubjectInClass,
+  toggleSectionSubjectInClass,
 } from '../services/parallelSubjects';
+import { sortClassRequirementsForClass, sortSubjectsForClass } from '../services/subjectCatalogNormalizer';
 import { useViewMode } from '../context/ViewModeContext';
 
 interface ClassManagementModalProps {
@@ -80,11 +84,17 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
   const [sectionNotice, setSectionNotice] = useState('');
   const [extraSubjectId, setExtraSubjectId] = useState('');
   const [extraPeriods, setExtraPeriods] = useState(4);
+  const [secPeriodDrafts, setSecPeriodDrafts] = useState<Record<string, string>>({});
+  const [classPeriodDrafts, setClassPeriodDrafts] = useState<Record<string, string>>({});
+  const [swappingSecSubId, setSwappingSecSubId] = useState<string | null>(null);
   const teachingPeriods = periodTimings.filter(p => !p.isBreak && !p.isLocked);
 
   useEffect(() => {
     setRoomDrafts({});
     setSavedRoomKey(null);
+    setSecPeriodDrafts({});
+    setClassPeriodDrafts({});
+    setSwappingSecSubId(null);
   }, [activeClass?.id, isOpen]);
 
   if (!isOpen) return null;
@@ -270,36 +280,49 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
 
   const handleToggleSectionSubject = (subjectId: string) => {
     if (!activeClass || !activeSection) return;
-    const allClassSubjectIds = activeClass.subjectRequirements.map(r => r.subjectId);
-    const currentSet = new Set(
-      activeSection.selectedSubjectIds !== undefined
-        ? activeSection.selectedSubjectIds
-        : allClassSubjectIds
-    );
-    if (currentSet.has(subjectId)) {
-      currentSet.delete(subjectId);
-    } else {
-      currentSet.add(subjectId);
+    const updatedClass = toggleSectionSubjectInClass(activeClass, activeSection.id, subjectId);
+    const updated = classes.map(c => (c.id === activeClass.id ? updatedClass : c));
+    onUpdateClasses(updated);
+  };
+
+  const handleSwapSectionSubject = (oldSubjectId: string, newSubjectId: string) => {
+    if (!activeClass || !activeSection || !newSubjectId || oldSubjectId === newSubjectId) {
+      setSwappingSecSubId(null);
+      return;
     }
-    applySectionSubjects(Array.from(currentSet));
+    const updatedClass = swapSectionSubjectInClass(
+      activeClass,
+      activeSection.id,
+      oldSubjectId,
+      newSubjectId,
+      teachers
+    );
+    const updated = classes.map(c => (c.id === activeClass.id ? updatedClass : c));
+    onUpdateClasses(updated);
+    setSwappingSecSubId(null);
+  };
+
+  const handleSelectAllSectionSubjects = () => {
+    if (!activeClass || !activeSection) return;
+    let nextCls = activeClass;
+    activeClass.subjectRequirements.forEach(req => {
+      nextCls = toggleSectionSubjectInClass(nextCls, activeSection.id, req.subjectId, true, req.periodsPerWeek || 2);
+    });
+    const updated = classes.map(c => (c.id === activeClass.id ? nextCls : c));
+    onUpdateClasses(updated);
   };
 
   const handleAddExtraSubjectToSection = () => {
     if (!extraSubjectId || !activeClass || !activeSection) return;
-    const allClassSubjectIds = activeClass.subjectRequirements.map(r => r.subjectId);
-    const currentSet = new Set(
-      activeSection.selectedSubjectIds !== undefined
-        ? activeSection.selectedSubjectIds
-        : allClassSubjectIds
+    const updatedClass = toggleSectionSubjectInClass(
+      activeClass,
+      activeSection.id,
+      extraSubjectId,
+      true,
+      Math.max(1, extraPeriods || 2)
     );
-    currentSet.add(extraSubjectId);
-    const needsClassReq = !activeClass.subjectRequirements.some(r => r.subjectId === extraSubjectId);
-    applySectionSubjects(
-      Array.from(currentSet),
-      needsClassReq
-        ? [{ subjectId: extraSubjectId, periodsPerWeek: Math.max(1, extraPeriods) }]
-        : undefined
-    );
+    const updated = classes.map(c => (c.id === activeClass.id ? updatedClass : c));
+    onUpdateClasses(updated);
     setExtraSubjectId('');
   };
 
@@ -953,9 +976,7 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        applySectionSubjects(activeClass.subjectRequirements.map(r => r.subjectId))
-                      }
+                      onClick={handleSelectAllSectionSubjects}
                       className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
                     >
                       সব নির্বাচন
@@ -1012,7 +1033,7 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {activeClass.subjectRequirements.map(req => {
+                    {sortClassRequirementsForClass(activeClass, activeClass.subjectRequirements, subjects).map(req => {
                       const sub = subjectMap.get(req.subjectId);
                       if (!sub) return null;
                       const isChecked = activeSectionSelectedIds.has(req.subjectId);
@@ -1091,6 +1112,17 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                           ? effectiveFixed.length * workingDays.length
                           : null;
 
+                      const secDraftKey = `${activeSection.id}__${req.subjectId}`;
+                      const secPeriodInputVal =
+                        secDraftKey in secPeriodDrafts ? secPeriodDrafts[secDraftKey] : String(secPeriods);
+                      const isSwappingThis = swappingSecSubId === req.subjectId;
+                      const swappableSubjects = subjects.filter(
+                        s =>
+                          s.id !== 'sub-block-play-nur' &&
+                          s.id !== req.subjectId &&
+                          !isSubjectSelectedForSection(activeClass, activeSection.id, s.id)
+                      );
+
                       return (
                         <div
                           key={req.subjectId}
@@ -1101,7 +1133,7 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <label className="flex items-center gap-2 min-w-0 cursor-pointer flex-1">
+                            <label className="flex items-center gap-2 min-w-0 cursor-pointer flex-1 py-0.5">
                               <input
                                 type="checkbox"
                                 checked={isChecked}
@@ -1114,23 +1146,85 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                               />
                               <span className="text-xs font-semibold truncate">{sub.name}</span>
                             </label>
-                            {isChecked && (
-                              <div className="flex items-center gap-1 shrink-0">
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={12}
-                                  value={secPeriods}
-                                  onChange={e =>
-                                    updateLocalSectionConfig({ periodsPerWeek: Number(e.target.value) })
+                            <div className="flex items-center gap-1 shrink-0">
+                              {swappableSubjects.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSwappingSecSubId(prev =>
+                                      prev === req.subjectId ? null : req.subjectId
+                                    )
                                   }
-                                  className="w-12 px-1.5 py-0.5 text-center font-mono text-[11px] font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white"
-                                  title="এই সেকশনের সাপ্তাহিক ক্লাস সংখ্যা"
-                                />
-                                <span className="text-[10px] text-slate-400">/wk</span>
-                              </div>
-                            )}
+                                  title="অন্য বিষয়ের সাথে পরিবর্তন করুন"
+                                  className={`p-1 rounded border text-[10px] transition-colors ${
+                                    isSwappingThis
+                                      ? 'bg-[#145343] text-white border-[#145343]'
+                                      : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#145343]'
+                                  }`}
+                                >
+                                  <ArrowLeftRight className="w-3 h-3" />
+                                </button>
+                              )}
+                              {isChecked && (
+                                <>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={12}
+                                    value={secPeriodInputVal}
+                                    onChange={e => {
+                                      const raw = e.target.value;
+                                      setSecPeriodDrafts(prev => ({ ...prev, [secDraftKey]: raw }));
+                                      const parsed = Number(raw);
+                                      if (raw !== '' && Number.isFinite(parsed) && parsed >= 1) {
+                                        updateLocalSectionConfig({
+                                          periodsPerWeek: Math.min(12, Math.floor(parsed)),
+                                        });
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      setSecPeriodDrafts(prev => {
+                                        const next = { ...prev };
+                                        delete next[secDraftKey];
+                                        return next;
+                                      });
+                                    }}
+                                    className="w-12 px-1.5 py-0.5 text-center font-mono text-[11px] font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white tabular-nums"
+                                    title="এই সেকশনের সাপ্তাহিক ক্লাস সংখ্যা"
+                                  />
+                                  <span className="text-[10px] text-slate-400">/wk</span>
+                                </>
+                              )}
+                            </div>
                           </div>
+
+                          {isSwappingThis && (
+                            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/70">
+                              <select
+                                defaultValue=""
+                                onChange={e => {
+                                  if (e.target.value) {
+                                    handleSwapSectionSubject(req.subjectId, e.target.value);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white dark:bg-slate-800 border border-[#bfd5cc] dark:border-emerald-700 rounded text-slate-800 dark:text-slate-100"
+                              >
+                                <option value="">— নতুন বিষয় নির্বাচন করুন —</option>
+                                {swappableSubjects.map(cand => (
+                                  <option key={cand.id} value={cand.id}>
+                                    {cand.name} ({cand.code})
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => setSwappingSecSubId(null)}
+                                className="px-2 py-1 text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                              >
+                                বাতিল
+                              </button>
+                            </div>
+                          )}
 
                           {isChecked && (
                             <>
@@ -1290,9 +1384,14 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                 </div>
               ) : isCompactMobile ? (
                 <div className="space-y-2">
-                  {subjects.filter(s => s.id !== 'sub-block-play-nur').map(subject => {
+                  {sortSubjectsForClass(activeClass, subjects.filter(s => s.id !== 'sub-block-play-nur')).map(subject => {
                     const req = activeClass.subjectRequirements.find(r => r.subjectId === subject.id);
                     const currentPeriods = req?.periodsPerWeek || 0;
+                    const clsDraftKey = `${activeClass.id}__${subject.id}`;
+                    const clsPeriodInputVal =
+                      clsDraftKey in classPeriodDrafts
+                        ? classPeriodDrafts[clsDraftKey]
+                        : String(currentPeriods);
                     const qualifiedTeachers = teachers.filter(
                       t => !isTeacherBlockTeacher(t, classes) && t.subjectIds.includes(subject.id)
                     );
@@ -1317,14 +1416,30 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                               type="number"
                               min={0}
                               max={10}
-                              value={currentPeriods}
-                              onChange={e =>
-                                handleUpdateRequirement(
-                                  subject.id,
-                                  Number(e.target.value),
-                                  req?.assignedTeacherId
-                                )
-                              }
+                              value={clsPeriodInputVal}
+                              onChange={e => {
+                                const raw = e.target.value;
+                                setClassPeriodDrafts(prev => ({ ...prev, [clsDraftKey]: raw }));
+                                if (raw !== '') {
+                                  const parsed = Math.max(0, Math.min(10, Math.floor(Number(raw) || 0)));
+                                  handleUpdateRequirement(
+                                    subject.id,
+                                    parsed,
+                                    req?.assignedTeacherId
+                                  );
+                                }
+                              }}
+                              onBlur={() => {
+                                const raw = classPeriodDrafts[clsDraftKey];
+                                if (raw === '') {
+                                  handleUpdateRequirement(subject.id, 0, req?.assignedTeacherId);
+                                }
+                                setClassPeriodDrafts(prev => {
+                                  const next = { ...prev };
+                                  delete next[clsDraftKey];
+                                  return next;
+                                });
+                              }}
                               className="w-14 px-2 py-1 text-center text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md font-bold tabular-nums"
                             />
                             <span className="text-[10px] text-slate-500">/wk</span>
@@ -1364,9 +1479,14 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {subjects.filter(s => s.id !== 'sub-block-play-nur').map(subject => {
+                      {sortSubjectsForClass(activeClass, subjects.filter(s => s.id !== 'sub-block-play-nur')).map(subject => {
                         const req = activeClass.subjectRequirements.find(r => r.subjectId === subject.id);
                         const currentPeriods = req?.periodsPerWeek || 0;
+                        const clsDraftKey = `${activeClass.id}__${subject.id}`;
+                        const clsPeriodInputVal =
+                          clsDraftKey in classPeriodDrafts
+                            ? classPeriodDrafts[clsDraftKey]
+                            : String(currentPeriods);
                         const qualifiedTeachers = teachers.filter(
                           t => !isTeacherBlockTeacher(t, classes) && t.subjectIds.includes(subject.id)
                         );
@@ -1389,14 +1509,30 @@ export const ClassManagementModal: React.FC<ClassManagementModalProps> = ({
                                 type="number"
                                 min={0}
                                 max={10}
-                                value={currentPeriods}
-                                onChange={e =>
-                                  handleUpdateRequirement(
-                                    subject.id,
-                                    Number(e.target.value),
-                                    req?.assignedTeacherId
-                                  )
-                                }
+                                value={clsPeriodInputVal}
+                                onChange={e => {
+                                  const raw = e.target.value;
+                                  setClassPeriodDrafts(prev => ({ ...prev, [clsDraftKey]: raw }));
+                                  if (raw !== '') {
+                                    const parsed = Math.max(0, Math.min(10, Math.floor(Number(raw) || 0)));
+                                    handleUpdateRequirement(
+                                      subject.id,
+                                      parsed,
+                                      req?.assignedTeacherId
+                                    );
+                                  }
+                                }}
+                                onBlur={() => {
+                                  const raw = classPeriodDrafts[clsDraftKey];
+                                  if (raw === '') {
+                                    handleUpdateRequirement(subject.id, 0, req?.assignedTeacherId);
+                                  }
+                                  setClassPeriodDrafts(prev => {
+                                    const next = { ...prev };
+                                    delete next[clsDraftKey];
+                                    return next;
+                                  });
+                                }}
                                 className="w-16 px-2 py-1 text-center bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md font-bold tabular-nums"
                               />
                             </td>

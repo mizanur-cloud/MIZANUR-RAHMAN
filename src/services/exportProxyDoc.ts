@@ -23,6 +23,12 @@ import { ProxyPlanResult } from './proxyGenerator';
 import { ProxyLogEntry, SchoolSettings, Teacher } from '../types';
 import { loadSchoolLogoBytes, loadSchoolLogoDataUrl, loadSchoolLogoImage } from './logoAsset';
 import { addWorksheetFromRecords, sanitizeSpreadsheetCell } from './exportExcel';
+import {
+  addCompressedCanvasPage,
+  createCompressedA4Pdf,
+  createScaledPdfCanvas,
+  SCHOOL_LOGO_PDF_ALIAS,
+} from './pdfOptimize';
 
 const BENGALI_REGEX = /[\u0980-\u09FF]/;
 const CANVAS_FONT_STACK = `'Plus Jakarta Sans', 'SutonnyMJ-Universal', 'Noto Serif Bengali', 'Noto Sans Bengali', sans-serif`;
@@ -227,12 +233,12 @@ function renderCanvasProxyPdf(
     pages.push({ rows: currentRows, showHeader: pages.length === 0 });
   }
 
+  measureCanvas.width = 0;
+  measureCanvas.height = 0;
+
   pages.forEach((page, pIdx) => {
     if (pIdx > 0) doc.addPage();
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    const { canvas, ctx } = createScaledPdfCanvas(W, H, 0.87);
     if (!ctx) return;
 
     ctx.fillStyle = '#FFFFFF';
@@ -381,18 +387,15 @@ function renderCanvasProxyPdf(
           '#64748B',
           'left'
         );
-        doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297);
+        addCompressedCanvasPage(doc, canvas, 210, 297, 0.86);
 
         doc.addPage();
-        const sigCanvas = document.createElement('canvas');
-        sigCanvas.width = W;
-        sigCanvas.height = H;
-        const sctx = sigCanvas.getContext('2d');
+        const { canvas: sigCanvas, ctx: sctx } = createScaledPdfCanvas(W, H, 0.87);
         if (sctx) {
           sctx.fillStyle = '#FFFFFF';
           sctx.fillRect(0, 0, W, H);
           drawProxySignaturesCanvas(sctx, settings, marginX, W - marginX, 180, H);
-          doc.addImage(sigCanvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297);
+          addCompressedCanvasPage(doc, sigCanvas, 210, 297, 0.86);
         }
         return;
       }
@@ -412,7 +415,7 @@ function renderCanvasProxyPdf(
       );
     }
 
-    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297);
+    addCompressedCanvasPage(doc, canvas, 210, 297, 0.86);
   });
 }
 
@@ -494,7 +497,7 @@ export async function exportProxyPdf(plan: ProxyPlanResult, settings: SchoolSett
     ]),
   ];
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = createCompressedA4Pdf('portrait');
 
   if (allText.some(t => BENGALI_REGEX.test(t))) {
     const logoImg = await loadSchoolLogoImage();
@@ -511,7 +514,7 @@ export async function exportProxyPdf(plan: ProxyPlanResult, settings: SchoolSett
   const headerMaxW = pageWidth - 68; // Symmetric clearance from left logo
 
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, 8, 17, 17);
+    doc.addImage(logoDataUrl, 'JPEG', marginX, 8, 17, 17, SCHOOL_LOGO_PDF_ALIAS, 'FAST');
   }
 
   let cursorY = 13;
@@ -1088,12 +1091,12 @@ function renderCanvasProxyReportPdf(
     pages.push({ actions: currentActions, showMainBanner: isFirst });
   }
 
+  measureCanvas.width = 0;
+  measureCanvas.height = 0;
+
   pages.forEach((page, pIdx) => {
     if (pIdx > 0) doc.addPage();
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    const { canvas, ctx } = createScaledPdfCanvas(W, H, 0.85);
     if (!ctx) return;
 
     ctx.fillStyle = '#FFFFFF';
@@ -1221,7 +1224,7 @@ function renderCanvasProxyReportPdf(
       'left'
     );
 
-    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 297, 210);
+    addCompressedCanvasPage(doc, canvas, 297, 210, 0.86);
   });
 }
 
@@ -1265,7 +1268,7 @@ export async function exportProxyReportPdf(params: {
     ...teacherSummaryRows.map(r => r.teacherName),
   ];
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = createCompressedA4Pdf('landscape');
 
   if (allText.some(t => BENGALI_REGEX.test(t))) {
     const logoImg = await loadSchoolLogoImage();
@@ -1282,7 +1285,7 @@ export async function exportProxyReportPdf(params: {
   const headerMaxW = pageWidth - 72;
 
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, 8, 16, 16);
+    doc.addImage(logoDataUrl, 'JPEG', marginX, 8, 16, 16, SCHOOL_LOGO_PDF_ALIAS, 'FAST');
   }
 
   let cursorY = 12.5;

@@ -3,6 +3,12 @@ import autoTable from 'jspdf-autotable';
 import { AppState } from './storage';
 import { PeriodTiming, SchoolClass, Subject, Teacher, TimetableEntry } from '../types';
 import { loadSchoolLogoDataUrl, loadSchoolLogoImage } from './logoAsset';
+import {
+  addCompressedCanvasPage,
+  createCompressedA4Pdf,
+  createScaledPdfCanvas,
+  SCHOOL_LOGO_PDF_ALIAS,
+} from './pdfOptimize';
 
 const BRAND_RGB: [number, number, number] = [20, 83, 67]; // Heritage Forest Emerald #145343
 const BENGALI_REGEX = /[\u0980-\u09FF]/;
@@ -127,10 +133,7 @@ function renderCanvasGridSheetToPdf(
 ) {
   const W = 2400;
   const H = 1697; // Exact A4 Landscape ratio (297:210)
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
+  const { canvas, ctx } = createScaledPdfCanvas(W, H, 0.85);
   if (!ctx) return;
 
   // White paper background
@@ -391,8 +394,7 @@ function renderCanvasGridSheetToPdf(
     'right'
   );
 
-  const imgData = canvas.toDataURL('image/png');
-  doc.addImage(imgData, 'PNG', 0, 0, 297, 210);
+  addCompressedCanvasPage(doc, canvas, 297, 210, 0.86);
 }
 
 function renderVectorGridSheetToPdf(
@@ -408,9 +410,9 @@ function renderVectorGridSheetToPdf(
   const printableW = pageWidth - marginX * 2;
   const headerMaxW = pageWidth - 76; // Clears logo on left & symmetric right margin
 
-  // Official school crest on letterhead left
+  // Official school crest on letterhead left (deduplicated alias across all pages)
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, 7, 18, 18);
+    doc.addImage(logoDataUrl, 'JPEG', marginX, 7, 18, 18, SCHOOL_LOGO_PDF_ALIAS, 'FAST');
   }
 
   let cursorY = 12.5;
@@ -566,7 +568,7 @@ async function emitGridPdfDocument(sheets: GridSheetData[], fileName: string) {
     loadSchoolLogoDataUrl(),
   ]);
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = createCompressedA4Pdf('landscape');
 
   sheets.forEach((sheet, idx) => {
     if (idx > 0) doc.addPage();

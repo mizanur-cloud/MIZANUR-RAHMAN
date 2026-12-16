@@ -9,6 +9,7 @@ import {
 import { syncTeacherAssignmentsToClasses } from './teacherSubjectSync';
 import { isPlayOrNursery } from './parallelSubjects';
 import { isLegacyDraft2027Calendar } from '../data/academicCalendar2027';
+import { normalizeSubjectCatalogAndOrder } from './subjectCatalogNormalizer';
 
 const STORAGE_KEYS = {
   CLASSES: 'school_routine_classes_v1',
@@ -334,12 +335,28 @@ export function loadStoredData(): AppState {
       loadedClasses = syncTeacherAssignmentsToClasses(loadedClasses, loadedTeachers, loadedSubjects);
     }
 
-    return {
+    const normalizedCatalog = normalizeSubjectCatalogAndOrder({
+      subjects: loadedSubjects,
       classes: loadedClasses,
       teachers: stripTeacherPii(loadedTeachers),
-      subjects: loadedSubjects,
-      settings: parsedSettings,
       entries: loadedEntries,
+    });
+
+    if (normalizedCatalog.didChange) {
+      saveStoredData({
+        subjects: normalizedCatalog.subjects,
+        classes: normalizedCatalog.classes,
+        teachers: normalizedCatalog.teachers,
+        entries: normalizedCatalog.entries,
+      });
+    }
+
+    return {
+      classes: normalizedCatalog.classes,
+      teachers: normalizedCatalog.teachers,
+      subjects: normalizedCatalog.subjects,
+      settings: parsedSettings,
+      entries: normalizedCatalog.entries,
     };
   } catch (err) {
     console.error('Failed to load data from localStorage:', err);
@@ -409,12 +426,20 @@ export function importBackupJSON(jsonStr: string): AppState {
       ...(parsed.settings?.religionSchedule || {}),
     },
   };
-  const normalizedState: AppState = {
+  const rawSubjectsList: Subject[] = parsed.subjects || INITIAL_SUBJECTS;
+  const normalizedCatalog = normalizeSubjectCatalogAndOrder({
+    subjects: rawSubjectsList,
     classes: parsed.classes,
     teachers: parsed.teachers,
-    subjects: parsed.subjects || INITIAL_SUBJECTS,
-    settings: mergedSettings,
     entries: parsed.entries,
+  });
+
+  const normalizedState: AppState = {
+    classes: normalizedCatalog.classes,
+    teachers: normalizedCatalog.teachers,
+    subjects: normalizedCatalog.subjects,
+    settings: mergedSettings,
+    entries: normalizedCatalog.entries,
   };
   saveStoredData(normalizedState);
   return normalizedState;

@@ -3,6 +3,7 @@ import {
   DayOfWeek,
   PeriodTiming,
   SchoolClass,
+  SchoolSettings,
   Subject,
   Teacher,
   TimetableEntry,
@@ -12,6 +13,7 @@ import { useViewMode } from '../context/ViewModeContext';
 import { BENGALI_DAY_NAMES, isSlotDismissed } from '../services/scheduleTiers';
 import { resolveLiveSlotStatus } from '../services/livePeriodClock';
 import { isPlayOrNursery } from '../services/parallelSubjects';
+import { RoomUtilizationChart } from './RoomUtilizationChart';
 
 interface MasterTimetableViewProps {
   classes: SchoolClass[];
@@ -20,6 +22,7 @@ interface MasterTimetableViewProps {
   workingDays: DayOfWeek[];
   periodTimings: PeriodTiming[];
   entries: TimetableEntry[];
+  settings?: Pick<SchoolSettings, 'religionSchedule'>;
   onOpenEditSlot: (classId: string, sectionId: string, day: DayOfWeek, periodIndex: number) => void;
   readOnly?: boolean;
 }
@@ -31,6 +34,7 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
   workingDays,
   periodTimings,
   entries,
+  settings,
   onOpenEditSlot,
   readOnly = false,
 }) => {
@@ -320,6 +324,17 @@ export const MasterTimetableView: React.FC<MasterTimetableViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Room & Lab Occupancy Chart */}
+      <RoomUtilizationChart
+        classes={classes}
+        subjects={subjects}
+        entries={entries}
+        workingDays={workingDays}
+        periodTimings={periodTimings}
+        selectedDay={selectedDay}
+        settings={settings}
+      />
 
       {/* Controls: Day Selector & Pivot Mode */}
       <div className={`bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md border border-stone-200/85 dark:border-emerald-500/15 ${isMobileView ? 'rounded-2xl p-3 space-y-2.5' : 'rounded-2xl p-4 shadow-xs'}`}>

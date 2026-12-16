@@ -26,11 +26,20 @@ import {
 } from '../data/academicCalendarRegistry';
 import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
 import { addWorksheetFromRecords } from '../services/exportExcel';
+import { sortSubjectIdsForClass } from '../services/subjectCatalogNormalizer';
+import {
+  exportAllClassesTermChartDocx,
+  exportAllClassesTermChartPdf,
+  exportClassTermChartDocx,
+  exportClassTermChartPdf,
+} from '../services/exportTermChartDoc';
 import {
   BarChart3,
   CalendarDays,
   CalendarRange,
   Download,
+  FileDown,
+  FileText,
   Printer,
   RotateCcw,
   Search,
@@ -67,6 +76,7 @@ function resolveSubjectIdsForClass(
   cls: SchoolClass,
   entries: TimetableEntry[],
   subjectMap: Map<string, Subject>,
+  subjects: Subject[],
   annualPlans: AnnualSubjectPlan[],
   academicYear: string
 ): string[] {
@@ -104,7 +114,7 @@ function resolveSubjectIdsForClass(
     }
   });
 
-  return ids;
+  return sortSubjectIdsForClass(cls, ids, subjects);
 }
 
 const TERM_ORDER: ExamTermId[] = [
@@ -149,7 +159,8 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
   const [includeSplitExamClassDays, setIncludeSplitExamClassDays] = useState(true);
   const [scopeView, setScopeView] = useState<'single_class' | 'all_classes'>('single_class');
   const [subjectSearch, setSubjectSearch] = useState('');
-  const [isExporting, setIsExporting] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'excel' | 'word' | 'pdf' | null>(null);
+  const isExporting = exportingFormat !== null;
 
   useEffect(() => {
     setTerms(buildDefaultExamTermWindows(academicYear));
@@ -177,6 +188,7 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
       activeClass,
       entries,
       subjectMap,
+      subjects,
       annualPlans,
       academicYear
     );
@@ -199,7 +211,7 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
         };
       })
       .filter((row): row is { subject: Subject; counts: SubjectTermClassCounts } => Boolean(row));
-  }, [activeClass, entries, subjectMap, annualPlans, academicYear, workingDays, terms, termCalendarStats]);
+  }, [activeClass, entries, subjectMap, subjects, annualPlans, academicYear, workingDays, terms, termCalendarStats]);
 
   const filteredSubjectRows = useMemo(() => {
     const q = subjectSearch.trim().toLowerCase();
@@ -249,7 +261,14 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
   // All-classes summary rows (summed across subjects in each class)
   const allClassesSummaryRows = useMemo(() => {
     return classes.map(cls => {
-      const subIds = resolveSubjectIdsForClass(cls, entries, subjectMap, annualPlans, academicYear);
+      const subIds = resolveSubjectIdsForClass(
+        cls,
+        entries,
+        subjectMap,
+        subjects,
+        annualPlans,
+        academicYear
+      );
       const byTerm: Record<ExamTermId, number> = {
         first_monthly: 0,
         second_monthly: 0,
@@ -288,7 +307,7 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
         yearlyTotal,
       };
     });
-  }, [classes, entries, subjectMap, annualPlans, academicYear, workingDays, terms, termCalendarStats]);
+  }, [classes, entries, subjectMap, subjects, annualPlans, academicYear, workingDays, terms, termCalendarStats]);
 
   const totalCalendarDaysAcrossTerms = useMemo(
     () => TERM_ORDER.reduce((sum, id) => sum + (termCalendarStats[id]?.activeClassDays || 0), 0),
@@ -330,7 +349,7 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
 
   const handleExportExcel = async () => {
     if (isExporting) return;
-    setIsExporting(true);
+    setExportingFormat('excel');
     try {
       const wb = new ExcelJS.Workbook();
       wb.creator = settings.schoolName || 'Smart School Routine';
@@ -364,7 +383,14 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
       // Sheet 2: All Classes Subject-by-Term Matrix
       const allSubjectRecords: Record<string, string | number>[] = [];
       classes.forEach(cls => {
-        const subIds = resolveSubjectIdsForClass(cls, entries, subjectMap, annualPlans, academicYear);
+        const subIds = resolveSubjectIdsForClass(
+          cls,
+          entries,
+          subjectMap,
+          subjects,
+          annualPlans,
+          academicYear
+        );
         subIds.forEach(subId => {
           const subject = subjectMap.get(subId);
           if (!subject) return;
@@ -413,7 +439,65 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
       const safeName = (activeClass?.name || 'School').replace(/[^a-zA-Z0-9_-]+/g, '_');
       saveAs(blob, `${safeName}_Term_Class_Chart_${academicYear}.xlsx`);
     } finally {
-      setIsExporting(false);
+      setExportingFormat(null);
+    }
+  };
+
+  const handleExportWordA4 = async (forceMode?: 'single_class' | 'all_classes') => {
+    if (isExporting) return;
+    const mode = forceMode || scopeView;
+    setExportingFormat('word');
+    try {
+      if (mode === 'all_classes') {
+        await exportAllClassesTermChartDocx({
+          rows: allClassesSummaryRows,
+          terms,
+          termCalendarStats,
+          academicYear,
+          settings,
+        });
+      } else if (activeClass) {
+        await exportClassTermChartDocx({
+          cls: activeClass,
+          rows: filteredSubjectRows,
+          totals: activeClassTotals,
+          terms,
+          termCalendarStats,
+          academicYear,
+          settings,
+        });
+      }
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const handleExportPdfA4 = async (forceMode?: 'single_class' | 'all_classes') => {
+    if (isExporting) return;
+    const mode = forceMode || scopeView;
+    setExportingFormat('pdf');
+    try {
+      if (mode === 'all_classes') {
+        await exportAllClassesTermChartPdf({
+          rows: allClassesSummaryRows,
+          terms,
+          termCalendarStats,
+          academicYear,
+          settings,
+        });
+      } else if (activeClass) {
+        await exportClassTermChartPdf({
+          cls: activeClass,
+          rows: filteredSubjectRows,
+          totals: activeClassTotals,
+          terms,
+          termCalendarStats,
+          academicYear,
+          settings,
+        });
+      }
+    } finally {
+      setExportingFormat(null);
     }
   };
 
@@ -470,21 +554,41 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
 
             <button
               type="button"
+              onClick={() => void handleExportWordA4()}
+              disabled={isExporting || (scopeView === 'single_class' && filteredSubjectRows.length === 0)}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{exportingFormat === 'word' ? 'Word তৈরি হচ্ছে...' : 'Word (A4)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportPdfA4()}
+              disabled={isExporting || (scopeView === 'single_class' && filteredSubjectRows.length === 0)}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              <span>{exportingFormat === 'pdf' ? 'PDF তৈরি হচ্ছে...' : 'PDF (A4)'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleExportExcel()}
               disabled={isExporting}
               className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#bfd5cc] dark:border-emerald-800 bg-[#eef5f2] dark:bg-emerald-950/50 text-[#145343] dark:text-emerald-300 hover:bg-[#dfece6] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{isExporting ? 'তৈরি হচ্ছে...' : 'Excel (.xlsx)'}</span>
+              <span>{exportingFormat === 'excel' ? 'Excel তৈরি হচ্ছে...' : 'Excel (.xlsx)'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => window.print()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 dark:border-slate-700 bg-[#f7f5f0] dark:bg-slate-900 text-stone-700 dark:text-slate-200 hover:border-stone-400 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>প্রিন্ট / PDF</span>
+              <span>প্রিন্ট</span>
             </button>
           </div>
         </div>
@@ -769,7 +873,7 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
 
           {/* Complete Subject-Wise Matrix Table */}
           <div className="bg-white/90 dark:bg-[#0c1420]/90 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
               <div>
                 <h3 className="text-sm font-extrabold text-stone-900 dark:text-white">
                   {activeClass?.name || 'Class'} — পরীক্ষাভিত্তিক ক্লাস সংখ্যা তালিকা (Subject-Term Table)
@@ -778,8 +882,28 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
                   প্রতিটি পরীক্ষার মধ্যবর্তী কর্মদিবস ও ক্লাস রুটিনের নির্ধারিত বার অনুযায়ী হিসাবকৃত।
                 </p>
               </div>
-              <div className="text-xs font-mono tabular-nums text-stone-600 dark:text-slate-300">
-                মোট বিষয়: {filteredSubjectRows.length} · বার্ষিক মোট ক্লাস: {activeClassTotals.yearlyTotal}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-xs font-mono tabular-nums text-stone-600 dark:text-slate-300 mr-1">
+                  মোট বিষয়: {filteredSubjectRows.length} · বার্ষিক মোট ক্লাস: {activeClassTotals.yearlyTotal}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleExportWordA4('single_class')}
+                  disabled={isExporting || filteredSubjectRows.length === 0}
+                  className="no-print min-h-[34px] px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>{exportingFormat === 'word' ? 'তৈরি হচ্ছে...' : 'Word (A4)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdfA4('single_class')}
+                  disabled={isExporting || filteredSubjectRows.length === 0}
+                  className="no-print min-h-[34px] px-3 py-1.5 rounded-lg bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>{exportingFormat === 'pdf' ? 'তৈরি হচ্ছে...' : 'PDF (A4)'}</span>
+                </button>
               </div>
             </div>
 
@@ -945,6 +1069,26 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
               <p className="text-[11px] text-stone-500 dark:text-slate-400">
                 যেকোনো শ্রেণির নাম ক্লিক করলে ঐ শ্রেণির প্রতিটি বিষয়ের আলাদা চার্ট খুলবে।
               </p>
+            </div>
+            <div className="no-print flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleExportWordA4('all_classes')}
+                disabled={isExporting || allClassesSummaryRows.length === 0}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{exportingFormat === 'word' ? 'তৈরি হচ্ছে...' : 'Word (A4)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportPdfA4('all_classes')}
+                disabled={isExporting || allClassesSummaryRows.length === 0}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>{exportingFormat === 'pdf' ? 'তৈরি হচ্ছে...' : 'PDF (A4)'}</span>
+              </button>
             </div>
           </div>
 

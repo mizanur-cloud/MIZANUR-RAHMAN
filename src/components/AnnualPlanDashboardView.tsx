@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
 import { isPlayOrNursery } from '../services/parallelSubjects';
+import { sortSubjectIdsForClass } from '../services/subjectCatalogNormalizer';
 import {
   resolveCalendarYearKey,
   SUPPORTED_CALENDAR_YEARS,
@@ -331,12 +332,14 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
       }
     });
 
+    const sortedIds = sortSubjectIdsForClass(activeClass, ids, subjects);
+
     return {
-      classSubjectIds: ids,
+      classSubjectIds: sortedIds,
       routineSubjectSet: fromRoutine,
       teachersBySubjectId: teacherLookup,
     };
-  }, [activeClass, entries, annualPlans, academicYear, subjectMap, teacherMap]);
+  }, [activeClass, entries, annualPlans, academicYear, subjectMap, teacherMap, subjects]);
 
   useEffect(() => {
     if (classSubjectIds.length === 0) {

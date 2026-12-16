@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LayoutGroup, motion } from 'motion/react';
 import {
   BookOpen,
   UserCheck,
@@ -18,8 +19,10 @@ import {
   CalendarDays,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
+import { WorkspaceTab } from './Navbar';
 
 interface WorkspaceSidebarProps {
+  activeTab?: WorkspaceTab;
   totalClasses: number;
   totalTeachers: number;
   totalEntries: number;
@@ -40,7 +43,15 @@ interface WorkspaceSidebarProps {
   onOpenControlPanel: () => void;
 }
 
+const SIDEBAR_SPRING = {
+  type: 'spring' as const,
+  stiffness: 460,
+  damping: 34,
+  mass: 0.78,
+};
+
 export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
+  activeTab,
   totalClasses,
   totalTeachers,
   totalEntries,
@@ -78,40 +89,87 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     <aside className="no-print w-full lg:w-60 shrink-0 space-y-4">
       <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
         {/* Live Campus Monitor & Annual Plan Quick Shortcuts */}
-        <div className="space-y-1.5">
-          <button
-            type="button"
-            onClick={onOpenLiveDashboard}
-            className="w-full px-2.5 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2]/90 dark:bg-emerald-950/55 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-500/30 rounded-xl transition-colors flex items-center justify-between gap-2 text-left whitespace-nowrap"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Radio className="w-4 h-4 shrink-0" />
-              <span className="truncate">Smart Live Dashboard</span>
-            </span>
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-            </span>
-          </button>
+        <LayoutGroup id="sidebar-shortcuts">
+          <div className="space-y-1.5">
+            <motion.button
+              type="button"
+              whileHover={{ x: 2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={onOpenLiveDashboard}
+              aria-current={activeTab === 'live' ? 'page' : undefined}
+              className={`relative w-full px-2.5 py-2 text-xs font-bold border rounded-xl transition-colors flex items-center justify-between gap-2 text-left whitespace-nowrap cursor-pointer ${
+                activeTab === 'live'
+                  ? 'text-[#145343] dark:text-emerald-200 bg-[#dfece6] dark:bg-emerald-900/65 border-[#145343]/40 dark:border-emerald-400/50 shadow-2xs'
+                  : 'text-[#145343] dark:text-emerald-300 bg-[#eef5f2]/90 dark:bg-emerald-950/55 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border-[#bfd5cc] dark:border-emerald-500/30'
+              }`}
+            >
+              {activeTab === 'live' && (
+                <motion.span
+                  layoutId="sidebar-shortcut-bar"
+                  transition={SIDEBAR_SPRING}
+                  aria-hidden="true"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#145343] dark:bg-emerald-400"
+                />
+              )}
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Radio className="w-4 h-4 shrink-0" />
+                <span className="truncate">Smart Live Dashboard</span>
+              </span>
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+            </motion.button>
 
-          <button
-            type="button"
-            onClick={onOpenAnnualPlan}
-            className="w-full px-2.5 py-2 text-xs font-bold text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border border-stone-200/90 dark:border-slate-800 rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
-          >
-            <ClipboardList className="w-4 h-4 text-[#145343] dark:text-[#e5b95c] shrink-0" />
-            <span className="truncate">Annual Lesson Plan</span>
-          </button>
+            <motion.button
+              type="button"
+              whileHover={{ x: 2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={onOpenAnnualPlan}
+              aria-current={activeTab === 'annual-plan' ? 'page' : undefined}
+              className={`relative w-full px-2.5 py-2 text-xs font-bold border rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer ${
+                activeTab === 'annual-plan'
+                  ? 'text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 border-[#145343]/40 dark:border-emerald-500/40'
+                  : 'text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border-stone-200/90 dark:border-slate-800'
+              }`}
+            >
+              {activeTab === 'annual-plan' && (
+                <motion.span
+                  layoutId="sidebar-shortcut-bar"
+                  transition={SIDEBAR_SPRING}
+                  aria-hidden="true"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#145343] dark:bg-emerald-400"
+                />
+              )}
+              <ClipboardList className="w-4 h-4 text-[#145343] dark:text-[#e5b95c] shrink-0" />
+              <span className="truncate">Annual Lesson Plan</span>
+            </motion.button>
 
-          <button
-            type="button"
-            onClick={onOpenAcademicCalendar}
-            className="w-full px-2.5 py-2 text-xs font-bold text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border border-stone-200/90 dark:border-slate-800 rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
-          >
-            <CalendarDays className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-            <span className="truncate">Academic Calendar</span>
-          </button>
-        </div>
+            <motion.button
+              type="button"
+              whileHover={{ x: 2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={onOpenAcademicCalendar}
+              aria-current={activeTab === 'academic-calendar' ? 'page' : undefined}
+              className={`relative w-full px-2.5 py-2 text-xs font-bold border rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer ${
+                activeTab === 'academic-calendar'
+                  ? 'text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 border-[#145343]/40 dark:border-emerald-500/40'
+                  : 'text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border-stone-200/90 dark:border-slate-800'
+              }`}
+            >
+              {activeTab === 'academic-calendar' && (
+                <motion.span
+                  layoutId="sidebar-shortcut-bar"
+                  transition={SIDEBAR_SPRING}
+                  aria-hidden="true"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#145343] dark:bg-emerald-400"
+                />
+              )}
+              <CalendarDays className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span className="truncate">Academic Calendar</span>
+            </motion.button>
+          </div>
+        </LayoutGroup>
 
         {/* Super Admin Control Panel Shortcut */}
         {isSuperAdmin && (
@@ -121,14 +179,17 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wide text-[#145343] dark:text-emerald-400">
                 Security & RBAC
               </div>
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ x: 2 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={onOpenControlPanel}
-                className="w-full px-2.5 py-2 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+                aria-current={activeTab === 'control-panel' ? 'page' : undefined}
+                className="w-full px-2.5 py-2 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
               >
                 <Shield className="w-4 h-4 shrink-0" />
                 <span className="truncate">Control Panel (Admins)</span>
-              </button>
+              </motion.button>
             </div>
           </>
         )}
@@ -143,41 +204,49 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 Academic Setup
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-1">
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ x: 2 }}
+                  whileTap={{ scale: 0.98 }}
                   onClick={onOpenClassMgmt}
-                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
                   <span className="truncate">Classes (Play–10)</span>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ x: 2 }}
+                  whileTap={{ scale: 0.98 }}
                   onClick={onOpenTeacherMgmt}
-                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <UserCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
                   <span className="truncate">Faculty & Teachers</span>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ x: 2 }}
+                  whileTap={{ scale: 0.98 }}
                   onClick={onOpenSubjectMgmt}
-                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <Layers className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span className="truncate">Subjects & Quotas</span>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ x: 2 }}
+                  whileTap={{ scale: 0.98 }}
                   onClick={onOpenSettings}
-                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
+                  className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <SettingsIcon className="w-4 h-4 text-stone-500 dark:text-slate-400 shrink-0" />
                   <span className="truncate">Bell & Backup Settings</span>
-                </button>
+                </motion.button>
               </div>
             </div>
 
