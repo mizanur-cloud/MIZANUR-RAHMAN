@@ -1,8 +1,14 @@
 import { INITIAL_CLASSES, INITIAL_SETTINGS, INITIAL_SUBJECTS, INITIAL_TEACHERS, INITIAL_TIMETABLE_ENTRIES } from '../data/initialData';
 import { AcademicCalendarDoc, AnnualSubjectPlan, DailyAbsenceRecord, LessonPlanEntry, ProxyLogEntry, RoutineSnapshot, SchoolClass, SchoolSettings, Subject, Teacher, TimetableEntry } from '../types';
-import { DEFAULT_OFF_DATES_2026 } from '../data/academicCalendar2026';
+import {
+  DEFAULT_ACTIVE_CALENDAR_YEAR,
+  getDefaultOffDatesForYear,
+  resolveCalendarYearKey,
+  SupportedCalendarYear,
+} from '../data/academicCalendarRegistry';
 import { syncTeacherAssignmentsToClasses } from './teacherSubjectSync';
 import { isPlayOrNursery } from './parallelSubjects';
+import { isLegacyDraft2027Calendar } from '../data/academicCalendar2027';
 
 const STORAGE_KEYS = {
   CLASSES: 'school_routine_classes_v1',
@@ -15,9 +21,11 @@ const STORAGE_KEYS = {
   ANNUAL_PLANS: 'school_routine_annual_plans_v1',
   LESSON_PLANS: 'school_routine_lesson_plans_v1',
   ACADEMIC_CALENDAR: 'school_routine_academic_calendar_v1',
+  ACTIVE_CALENDAR_YEAR: 'school_routine_active_calendar_year_v1',
   POLICY_V2: 'school_routine_policy_v2_migrated',
   POLICY_V3: 'school_routine_policy_v3_migrated',
   POLICY_V4: 'school_routine_policy_v4_migrated',
+  CALENDAR_2027_V2: 'school_routine_calendar_2027_v2_migrated',
 };
 
 export const SNAPSHOTS_STORAGE_KEY = 'school_routine_snapshots_v1';
@@ -363,6 +371,7 @@ export function resetToDefaults(): AppState {
     localStorage.setItem(STORAGE_KEYS.POLICY_V2, 'true');
     localStorage.setItem(STORAGE_KEYS.POLICY_V3, 'true');
     localStorage.setItem(STORAGE_KEYS.POLICY_V4, 'true');
+    localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V2, 'true');
   } catch (err) {
     console.error('Failed to clear localStorage:', err);
   }
@@ -483,12 +492,33 @@ export function saveStoredLessonPlans(plans: LessonPlanEntry[]): void {
   }
 }
 
-export function createDefaultAcademicCalendar(academicYear = '2026'): AcademicCalendarDoc {
+export function loadStoredActiveCalendarYear(): SupportedCalendarYear {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_CALENDAR_YEAR);
+    if (raw === '2026' || raw === '2027') return raw;
+    return DEFAULT_ACTIVE_CALENDAR_YEAR;
+  } catch {
+    return DEFAULT_ACTIVE_CALENDAR_YEAR;
+  }
+}
+
+export function saveStoredActiveCalendarYear(year: SupportedCalendarYear): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_CALENDAR_YEAR, year);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function createDefaultAcademicCalendar(
+  academicYear = DEFAULT_ACTIVE_CALENDAR_YEAR
+): AcademicCalendarDoc {
+  const yearKey = resolveCalendarYearKey(academicYear);
   return {
-    id: academicYear,
-    academicYear,
+    id: yearKey,
+    academicYear: yearKey,
     institutionTitle: 'Icon Dreams School & College, Rangpur',
-    offDates: [...DEFAULT_OFF_DATES_2026],
+    offDates: [...getDefaultOffDatesForYear(yearKey)],
     customOverrides: {},
     updatedAt: '',
     updatedByUid: '',
@@ -496,32 +526,79 @@ export function createDefaultAcademicCalendar(academicYear = '2026'): AcademicCa
   };
 }
 
-export function loadStoredAcademicCalendar(academicYear = '2026'): AcademicCalendarDoc {
+export function loadStoredAcademicCalendar(
+  academicYear = DEFAULT_ACTIVE_CALENDAR_YEAR
+): AcademicCalendarDoc {
+  const yearKey = resolveCalendarYearKey(academicYear);
+  const yearStorageKey = `${STORAGE_KEYS.ACADEMIC_CALENDAR}_${yearKey}`;
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.ACADEMIC_CALENDAR);
-    if (!raw) return createDefaultAcademicCalendar(academicYear);
+    let raw = localStorage.getItem(yearStorageKey);
+    if (!raw && yearKey === '2026') {
+      const legacyRaw = localStorage.getItem(STORAGE_KEYS.ACADEMIC_CALENDAR);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw) as Partial<AcademicCalendarDoc>;
+        if (!legacyParsed?.academicYear || resolveCalendarYearKey(legacyParsed.academicYear) === '2026') {
+          raw = legacyRaw;
+        }
+      }
+    }
+    if (!raw) {
+      if (yearKey === '2027') {
+        localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V2, 'true');
+      }
+      return createDefaultAcademicCalendar(yearKey);
+    }
     const parsed = JSON.parse(raw) as Partial<AcademicCalendarDoc>;
     if (!parsed || !Array.isArray(parsed.offDates)) {
-      return createDefaultAcademicCalendar(academicYear);
+      return createDefaultAcademicCalendar(yearKey);
     }
+
+    const hasMigrated2027V2 = localStorage.getItem(STORAGE_KEYS.CALENDAR_2027_V2) === 'true';
+    if (
+      yearKey === '2027' &&
+      (!hasMigrated2027V2 || isLegacyDraft2027Calendar(parsed.offDates, parsed.customOverrides))
+    ) {
+      const fresh2027 = createDefaultAcademicCalendar('2027');
+      localStorage.setItem(yearStorageKey, JSON.stringify(fresh2027));
+      localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V2, 'true');
+      return fresh2027;
+    }
+
     return {
-      id: parsed.id || academicYear,
-      academicYear: parsed.academicYear || academicYear,
+      id: yearKey,
+      academicYear: yearKey,
       institutionTitle: parsed.institutionTitle || 'Icon Dreams School & College, Rangpur',
-      offDates: Array.from(new Set(parsed.offDates.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort(),
+      offDates: Array.from(
+        new Set(
+          parsed.offDates.filter(
+            (d): d is string =>
+              typeof d === 'string' &&
+              /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+              d.startsWith(`${yearKey}-`)
+          )
+        )
+      ).sort(),
       customOverrides: parsed.customOverrides && typeof parsed.customOverrides === 'object' ? parsed.customOverrides : {},
       updatedAt: parsed.updatedAt ?? '',
       updatedByUid: parsed.updatedByUid || '',
       updatedByName: parsed.updatedByName || '',
     };
   } catch {
-    return createDefaultAcademicCalendar(academicYear);
+    return createDefaultAcademicCalendar(yearKey);
   }
 }
 
 export function saveStoredAcademicCalendar(calendar: AcademicCalendarDoc): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.ACADEMIC_CALENDAR, JSON.stringify(calendar));
+    const yearKey = resolveCalendarYearKey(calendar.academicYear || calendar.id);
+    localStorage.setItem(
+      `${STORAGE_KEYS.ACADEMIC_CALENDAR}_${yearKey}`,
+      JSON.stringify({
+        ...calendar,
+        id: yearKey,
+        academicYear: yearKey,
+      })
+    );
   } catch {
     // Ignore storage quota errors
   }

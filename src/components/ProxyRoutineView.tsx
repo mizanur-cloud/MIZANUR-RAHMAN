@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AcademicCalendarDayOverride,
   DailyAbsenceRecord,
   DayOfWeek,
   PeriodTiming,
@@ -10,6 +11,7 @@ import {
   Subject,
   Teacher,
   TimetableEntry,
+  WhatsAppMessageTemplates,
 } from '../types';
 import {
   GapCategory,
@@ -55,6 +57,7 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  MessageCircle,
   Plus,
   RefreshCw,
   Save,
@@ -67,6 +70,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { WhatsAppNoticeModal, WhatsAppNoticeMode } from './WhatsAppNoticeModal';
+import { SubstitutionShareItem } from '../utils/whatsappShare';
 
 type ProxySubTab = 'planner' | 'gap_finder' | 'workload' | 'report';
 type ReportRangePreset = 'today' | 'week' | 'month' | 'all' | 'custom';
@@ -117,9 +122,11 @@ interface ProxyRoutineViewProps {
   onUpdateProxyStatus: (logId: string, status: ProxyLogStatus, summary: string) => Promise<void> | void;
   onDeleteProxyLog: (logId: string, summary: string) => Promise<void> | void;
   onSaveDailyAbsences: (date: string, day: DayOfWeek, absentTeacherIds: string[]) => Promise<void> | void;
+  calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
   actorEmail?: string;
   actorName?: string;
   actorRole?: 'super_admin' | 'admin';
+  onUpdateWhatsAppTemplates?: (cleanedTemplates: WhatsAppMessageTemplates) => void;
 }
 
 function getDateForWeekdayInWeek(anchorDateStr: string, targetDay: DayOfWeek): string {
@@ -187,9 +194,11 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   onUpdateProxyStatus,
   onDeleteProxyLog,
   onSaveDailyAbsences,
+  calendarOverrides,
   actorEmail = 'admin@school.local',
   actorName = 'Routine Admin',
   actorRole = 'admin',
+  onUpdateWhatsAppTemplates,
 }) => {
   const { isMobileView } = useViewMode();
 
@@ -245,10 +254,20 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   const [gapFinderSearch, setGapFinderSearch] = useState<string>('');
   const [showGapFinderBusy, setShowGapFinderBusy] = useState<boolean>(false);
 
-  // Override confirmation modal + Delete confirmation modal + Manual modal
+  // Override confirmation modal + Delete confirmation modal + Manual modal + WhatsApp Notice modal
   const [pendingOverride, setPendingOverride] = useState<PendingOverrideRequest | null>(null);
   const [pendingDeleteLog, setPendingDeleteLog] = useState<ProxyLogEntry | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [whatsAppModalState, setWhatsAppModalState] = useState<{
+    open: boolean;
+    mode: WhatsAppNoticeMode;
+    date: string;
+    teacherId?: string;
+  }>({
+    open: false,
+    mode: 'substitution',
+    date: getLocalDateStr(),
+  });
 
   useEffect(() => {
     setRuleErrorNotice(null);
@@ -379,6 +398,69 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
 
     return items.sort((a, b) => a.periodIndex - b.periodIndex || a.className.localeCompare(b.className));
   }, [autoPlan.assignments, sameDateSavedLogs, selectedDate, selectedDay, subjectMap]);
+
+  const dailyShareItems = useMemo<SubstitutionShareItem[]>(() => {
+    const shareList: SubstitutionShareItem[] = [];
+    for (const slot of dailySlots) {
+      if (slot.savedLog) {
+        if (slot.savedLog.status === 'cancelled') continue;
+        shareList.push({
+          id: slot.savedLog.id,
+          date: slot.savedLog.date,
+          day: slot.savedLog.day,
+          periodIndex: slot.savedLog.periodIndex,
+          periodLabel: slot.savedLog.periodLabel,
+          periodTime: slot.savedLog.periodTime,
+          classId: slot.savedLog.classId,
+          className: slot.savedLog.className,
+          sectionId: slot.savedLog.sectionId,
+          sectionName: slot.savedLog.sectionName,
+          subjectName: slot.savedLog.subjectName,
+          absentTeacherId: slot.savedLog.absentTeacherId,
+          absentTeacherName: slot.savedLog.absentTeacherName,
+          substituteTeacherId: slot.savedLog.proxyTeacherId,
+          substituteTeacherName: slot.savedLog.proxyTeacherName,
+          room: slot.savedLog.room,
+          isSavedLog: true,
+        });
+      } else {
+        const chosenId =
+          customSubstituteMap[slot.slotKey] || slot.autoSuggestion?.substituteTeacherId || '';
+        if (!chosenId) continue;
+        const chosenName =
+          teacherMap.get(chosenId)?.name || slot.autoSuggestion?.substituteTeacherName || '';
+        if (!chosenName) continue;
+        shareList.push({
+          id: slot.slotKey,
+          date: slot.date,
+          day: slot.day,
+          periodIndex: slot.periodIndex,
+          periodLabel: slot.periodLabel,
+          periodTime: slot.periodTime,
+          classId: slot.classId,
+          className: slot.className,
+          sectionId: slot.sectionId,
+          sectionName: slot.sectionName,
+          subjectName: slot.subjectName,
+          absentTeacherId: slot.absentTeacherId,
+          absentTeacherName: slot.absentTeacherName,
+          substituteTeacherId: chosenId,
+          substituteTeacherName: chosenName,
+          room: slot.room,
+          isSavedLog: false,
+        });
+      }
+    }
+    return shareList;
+  }, [dailySlots, customSubstituteMap, teacherMap]);
+
+  const selectedDateAbsentTeacherNames = useMemo(
+    () =>
+      absentTeacherIds
+        .map(id => teacherMap.get(id)?.name)
+        .filter((name): name is string => Boolean(name)),
+    [absentTeacherIds, teacherMap]
+  );
 
   // Keep focused slot synced intelligently
   useEffect(() => {
@@ -1582,6 +1664,21 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                   <FileCheck className="w-3.5 h-3.5" />
                   <span>Proxy PDF</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWhatsAppModalState({
+                      open: true,
+                      mode: 'substitution',
+                      date: selectedDate,
+                    })
+                  }
+                  className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-white bg-[#16a34a] hover:bg-[#15803d] rounded-xl flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp Share</span>
+                </button>
               </div>
             </div>
 
@@ -2044,10 +2141,28 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                             </span>
 
                             {saved && (
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                                <UserCheck className="w-3.5 h-3.5" />
-                                {saved.proxyTeacherName}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                                  <UserCheck className="w-3.5 h-3.5" />
+                                  {saved.proxyTeacherName}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWhatsAppModalState({
+                                      open: true,
+                                      mode: 'substitution',
+                                      date: saved.date,
+                                      teacherId: saved.proxyTeacherId,
+                                    })
+                                  }
+                                  title={`${saved.proxyTeacherName}-কে WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
+                                  className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </button>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -3635,6 +3750,22 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                               </button>
                               <button
                                 type="button"
+                                onClick={() =>
+                                  setWhatsAppModalState({
+                                    open: true,
+                                    mode: 'substitution',
+                                    date: log.date,
+                                    teacherId: log.proxyTeacherId,
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                title={`${log.proxyTeacherName}-কে WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
+                              >
+                                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                                <span>WhatsApp</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setPendingDeleteLog(log)}
                                 className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
                                 title="লগ থেকে মুছুন"
@@ -4293,6 +4424,28 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
           </div>
         </div>
       )}
+
+      <WhatsAppNoticeModal
+        isOpen={whatsAppModalState.open}
+        onClose={() => setWhatsAppModalState(prev => ({ ...prev, open: false }))}
+        settings={settings}
+        classes={classes}
+        teachers={teachers}
+        periodTimings={periodTimings}
+        proxyLogs={proxyLogs}
+        calendarOverrides={calendarOverrides}
+        initialMode={whatsAppModalState.mode}
+        initialAudience="teachers"
+        initialDate={whatsAppModalState.date}
+        initialSubstitutionItems={
+          whatsAppModalState.date === selectedDate ? dailyShareItems : undefined
+        }
+        initialAbsentTeacherNames={
+          whatsAppModalState.date === selectedDate ? selectedDateAbsentTeacherNames : []
+        }
+        initialTeacherId={whatsAppModalState.teacherId}
+        onSaveTemplates={onUpdateWhatsAppTemplates}
+      />
     </div>
   );
 };

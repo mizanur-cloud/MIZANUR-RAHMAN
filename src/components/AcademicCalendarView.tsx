@@ -5,19 +5,27 @@ import {
   AnnualSubjectPlan,
   CalendarTrackColor,
   DayOfWeek,
+  ProxyLogEntry,
   SchoolClass,
   SchoolSettings,
   Subject,
+  Teacher,
   TimetableEntry,
+  WhatsAppMessageTemplates,
 } from '../types';
 import {
-  ACADEMIC_CALENDAR_2026_DAYS,
-  ACADEMIC_CALENDAR_2026_MONTHS,
   AcademicCalendarDaySeed,
   CALENDAR_LEGEND_ITEMS,
-  DEFAULT_OFF_DATES_2026,
   resolveEffectiveCalendarDay,
 } from '../data/academicCalendar2026';
+import {
+  getCalendarDaysForYear,
+  getCalendarMonthsForYear,
+  getDefaultOffDatesForYear,
+  resolveCalendarYearKey,
+  SUPPORTED_CALENDAR_YEARS,
+  SupportedCalendarYear,
+} from '../data/academicCalendarRegistry';
 import {
   computeYearlyClassCountForClassSubject,
   getCalendarActiveClassStats,
@@ -38,6 +46,7 @@ import {
   Download,
   Edit3,
   Loader2,
+  MessageCircle,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -47,12 +56,15 @@ import {
   X,
 } from 'lucide-react';
 import { exportAcademicCalendarPdf } from '../services/exportCalendarPdf';
+import { WhatsAppNoticeModal } from './WhatsAppNoticeModal';
 
 interface AcademicCalendarViewProps {
   calendar: AcademicCalendarDoc;
   annualPlans: AnnualSubjectPlan[];
   classes: SchoolClass[];
   subjects: Subject[];
+  teachers?: Teacher[];
+  proxyLogs?: ProxyLogEntry[];
   entries?: TimetableEntry[];
   settings: SchoolSettings;
   actorUid?: string;
@@ -62,6 +74,9 @@ interface AcademicCalendarViewProps {
   onSyncAnnualPlansWithOffDays?: (offDates: string[]) => Promise<number>;
   onApplyYearlyCountsToAnnualPlans?: () => Promise<number>;
   onOpenAnnualPlan?: () => void;
+  onUpdateWhatsAppTemplates?: (cleanedTemplates: WhatsAppMessageTemplates) => void;
+  selectedCalendarYear?: SupportedCalendarYear;
+  onSelectCalendarYear?: (year: SupportedCalendarYear) => void;
 }
 
 const TRACK_LIGHT_CLASSES: Record<CalendarTrackColor, string> = {
@@ -102,6 +117,8 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   annualPlans,
   classes,
   subjects,
+  teachers = [],
+  proxyLogs = [],
   entries = [],
   settings,
   actorUid = '',
@@ -111,6 +128,9 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   onSyncAnnualPlansWithOffDays,
   onApplyYearlyCountsToAnnualPlans,
   onOpenAnnualPlan,
+  onUpdateWhatsAppTemplates,
+  selectedCalendarYear,
+  onSelectCalendarYear,
 }) => {
   const { isMobileView } = useViewMode();
   const [selectedQuarter, setSelectedQuarter] = useState<'all' | 1 | 2 | 3 | 4>(() => {
@@ -143,9 +163,29 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   const [editSecondaryLabel, setEditSecondaryLabel] = useState('');
   const [editDateRed, setEditDateRed] = useState(false);
   const [editIsOffDay, setEditIsOffDay] = useState(false);
+  const [whatsAppExamModal, setWhatsAppExamModal] = useState<{
+    open: boolean;
+    dateKey?: string;
+    examTitle?: string;
+  }>({ open: false });
 
   const offDateSet = useMemo(() => new Set(calendar.offDates || []), [calendar.offDates]);
-  const activeAcademicYear = calendar.academicYear || settings.academicYear || '2026';
+  const activeCalendarYearKey = resolveCalendarYearKey(
+    selectedCalendarYear || calendar.academicYear || settings.academicYear
+  );
+  const activeAcademicYear = activeCalendarYearKey;
+  const yearMonths = useMemo(
+    () => getCalendarMonthsForYear(activeCalendarYearKey),
+    [activeCalendarYearKey]
+  );
+  const yearDays = useMemo(
+    () => getCalendarDaysForYear(activeCalendarYearKey),
+    [activeCalendarYearKey]
+  );
+  const defaultOffDatesForYear = useMemo(
+    () => getDefaultOffDatesForYear(activeCalendarYearKey),
+    [activeCalendarYearKey]
+  );
 
   const calendarStats = useMemo(
     () =>
@@ -163,7 +203,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     for (let m = 1; m <= 12; m++) {
       byMonth.set(m, new Map());
     }
-    for (const seed of ACADEMIC_CALENDAR_2026_DAYS) {
+    for (const seed of yearDays) {
       const effective = resolveEffectiveCalendarDay(
         seed,
         calendar.customOverrides?.[seed.dateKey]
@@ -171,7 +211,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       byMonth.get(seed.month)?.set(seed.dayOfMonth, effective);
     }
     return byMonth;
-  }, [calendar.customOverrides]);
+  }, [yearDays, calendar.customOverrides]);
 
   // Compute how many lesson/annual plan topic dates fall on Off-Days or Non-Active class days
   const planConflictSummary = useMemo(() => {
@@ -324,14 +364,14 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
   const examDatesSet = useMemo(() => {
     const set = new Set<string>();
-    for (const seed of ACADEMIC_CALENDAR_2026_DAYS) {
+    for (const seed of yearDays) {
       const eff = resolveEffectiveCalendarDay(seed, calendar.customOverrides?.[seed.dateKey]);
       if (eff.primary.color === 'olive' && !eff.secondary) {
         set.add(eff.dateKey);
       }
     }
     return set;
-  }, [calendar.customOverrides]);
+  }, [yearDays, calendar.customOverrides]);
 
   const allExamDaysCurrentlyOff = useMemo(() => {
     if (examDatesSet.size === 0) return false;
@@ -351,8 +391,8 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     const cleanOff = Array.from(new Set(nextOffDates)).sort();
     const nextDoc: AcademicCalendarDoc = {
       ...calendar,
-      id: calendar.id || '2026',
-      academicYear: calendar.academicYear || '2026',
+      id: activeAcademicYear,
+      academicYear: activeAcademicYear,
       institutionTitle: calendar.institutionTitle || 'Icon Dreams School & College, Rangpur',
       offDates: cleanOff,
       customOverrides: nextOverrides,
@@ -388,16 +428,16 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
   const handleBulkRestoreDefaults = async () => {
     await commitCalendar(
-      [...DEFAULT_OFF_DATES_2026],
+      [...defaultOffDatesForYear],
       calendar.customOverrides || {},
-      'একাডেমিক ক্যালেন্ডার ২০২৬ অনুযায়ী সব সরকারি/সাপ্তাহিক/অবকাশ ছুটি রিস্টোর',
-      `ক্যালেন্ডার অনুযায়ী ${DEFAULT_OFF_DATES_2026.length}টি অফ-ডে রিস্টোর হয়েছে।`
+      `একাডেমিক ক্যালেন্ডার ${activeAcademicYear} অনুযায়ী সব সরকারি/সাপ্তাহিক/অবকাশ ছুটি রিস্টোর`,
+      `ক্যালেন্ডার (${activeAcademicYear}) অনুযায়ী ${defaultOffDatesForYear.length}টি অফ-ডে রিস্টোর হয়েছে।`
     );
   };
 
   const handleBulkSelectWeekends = async () => {
     const next = new Set(offDateSet);
-    ACADEMIC_CALENDAR_2026_DAYS.forEach(d => {
+    yearDays.forEach(d => {
       if (d.weekdayShort === 'Fri' || d.weekdayShort === 'Sat') {
         next.add(d.dateKey);
       }
@@ -405,7 +445,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     await commitCalendar(
       Array.from(next),
       calendar.customOverrides || {},
-      'সকল শুক্রবার ও শনিবার অফ-ডে হিসেবে সিলেক্ট',
+      `সকল শুক্রবার ও শনিবার অফ-ডে হিসেবে সিলেক্ট (${activeAcademicYear})`,
       'সকল শুক্রবার ও শনিবার অফ-ডে তালিকায় যুক্ত হয়েছে।'
     );
   };
@@ -414,7 +454,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     const next = new Set(offDateSet);
     if (allExamDaysCurrentlyOff) {
       examDatesSet.forEach(d => {
-        const seed = ACADEMIC_CALENDAR_2026_DAYS.find(x => x.dateKey === d);
+        const seed = yearDays.find(x => x.dateKey === d);
         if (seed && !seed.defaultOffDay) {
           next.delete(d);
         }
@@ -435,13 +475,13 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   };
 
   const handleBulkKeepOnlyFriSat = async () => {
-    const friSatOnly = ACADEMIC_CALENDAR_2026_DAYS.filter(
+    const friSatOnly = yearDays.filter(
       d => d.weekdayShort === 'Fri' || d.weekdayShort === 'Sat'
     ).map(d => d.dateKey);
     await commitCalendar(
       friSatOnly,
       calendar.customOverrides || {},
-      'শুধুমাত্র শুক্র ও শনিবার রেখে অতিরিক্ত অফ-ডে রিসেট',
+      `শুধুমাত্র শুক্র ও শনিবার রেখে অতিরিক্ত অফ-ডে রিসেট (${activeAcademicYear})`,
       'শুধুমাত্র শুক্র ও শনিবার অফ-ডে হিসেবে রাখা হয়েছে।'
     );
   };
@@ -546,7 +586,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     const dateKey = editingDaySeed.dateKey;
     const nextOverrides = { ...(calendar.customOverrides || {}) };
     delete nextOverrides[dateKey];
-    const baseSeed = ACADEMIC_CALENDAR_2026_DAYS.find(d => d.dateKey === dateKey);
+    const baseSeed = yearDays.find(d => d.dateKey === dateKey);
     const nextOff = new Set(offDateSet);
     if (baseSeed?.defaultOffDay) nextOff.add(dateKey);
     else nextOff.delete(dateKey);
@@ -556,7 +596,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       Array.from(nextOff),
       nextOverrides,
       `ডিফল্ট ক্যালেন্ডারে রিসেট: ${dateKey}`,
-      `${dateKey} তারিখের তথ্য ২০২৬ মূল ক্যালেন্ডার অনুযায়ী রিসেট হয়েছে।`
+      `${dateKey} তারিখের তথ্য ${activeAcademicYear} মূল ক্যালেন্ডার অনুযায়ী রিসেট হয়েছে।`
     );
   };
 
@@ -633,19 +673,50 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   const totalActiveDays = calendarStats.totalActiveClassDays;
 
   const selectedMobileMonthMeta =
-    ACADEMIC_CALENDAR_2026_MONTHS.find(m => m.month === mobileMonth) ||
-    ACADEMIC_CALENDAR_2026_MONTHS[0];
+    yearMonths.find(m => m.month === mobileMonth) ||
+    yearMonths[0];
 
   return (
     <div className="space-y-4">
       {/* Header Card — Institutional Banner & KPI Strip */}
       <div className="bg-white/88 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/90 dark:border-emerald-500/20 p-4 sm:p-5 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
+        {/* Dedicated Academic Calendar Year Slots (2026 & 2027) */}
+        {onSelectCalendarYear && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                একাডেমিক ক্যালেন্ডার স্লট নির্বাচন:
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 bg-[#f7f5f0] dark:bg-[#08101a] p-1 rounded-xl border border-stone-200 dark:border-slate-700/80">
+              {SUPPORTED_CALENDAR_YEARS.map(yearOpt => {
+                const isSelected = activeCalendarYearKey === yearOpt;
+                return (
+                  <button
+                    key={yearOpt}
+                    type="button"
+                    onClick={() => onSelectCalendarYear(yearOpt)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#145343] dark:bg-emerald-600 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>Academic Calendar {yearOpt}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <Calendar className="w-5 h-5 text-[#145343] dark:text-emerald-400 shrink-0" />
               <h1 className="text-base sm:text-xl font-bold text-stone-900 dark:text-white tracking-tight">
-                {calendar.institutionTitle || 'Icon Dreams School & College, Rangpur'} — Academic Calendar {calendar.academicYear || settings.academicYear || '2026'}
+                {calendar.institutionTitle || 'Icon Dreams School & College, Rangpur'} — Academic Calendar {activeAcademicYear}
               </h1>
             </div>
             <p className="text-xs text-stone-500 dark:text-slate-400 mt-1">
@@ -661,7 +732,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 className="px-3 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dfece6] border border-[#bfd5cc] dark:border-emerald-800 rounded-xl flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>বার্ষিক লেসন প্ল্যানে যান</span>
+                <span>Annual Lesson Plan</span>
               </button>
             )}
             <button
@@ -690,6 +761,14 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
             )}
             <button
               type="button"
+              onClick={() => setWhatsAppExamModal({ open: true })}
+              className="px-3 py-2 text-xs font-bold text-white bg-[#16a34a] hover:bg-[#15803d] rounded-xl flex items-center gap-1.5 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Exam Notice (WhatsApp)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               className="px-3 py-2 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl flex items-center gap-1.5"
             >
@@ -703,7 +782,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         <div className={`grid gap-3 ${isMobileView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
           <div className="rounded-xl bg-[#f7f5f0] dark:bg-[#08101a] border border-stone-200/80 dark:border-slate-800 p-3">
             <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
-              মোট ক্যালেন্ডার দিন ({calendar.academicYear || '2026'})
+              মোট ক্যালেন্ডার দিন ({activeAcademicYear})
             </div>
             <div className="mt-1 text-xl font-bold font-mono tabular-nums text-stone-900 dark:text-white">
               {totalDays} দিন
@@ -911,7 +990,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 onClick={() => void handleBulkRestoreDefaults()}
                 className="px-2.5 py-1 rounded-lg bg-[#eef5f2] dark:bg-emerald-950/60 text-[#145343] dark:text-emerald-300 border border-[#bfd5cc] dark:border-emerald-800 font-semibold hover:bg-[#dfece6] disabled:opacity-50"
               >
-                ক্যালেন্ডার অনুযায়ী সব ছুটি ({DEFAULT_OFF_DATES_2026.length})
+                ক্যালেন্ডার অনুযায়ী সব ছুটি ({defaultOffDatesForYear.length})
               </button>
               <button
                 type="button"
@@ -1003,7 +1082,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                   <RefreshCw className="w-3.5 h-3.5" />
                 )}
                 <span>
-                  Annual Plan-এ মোট ক্লাস সিঙ্ক করুন
+                  Annual Lesson Plan-এ মোট ক্লাস সিঙ্ক করুন
                   {yearlyClassSubjectMatrix.outOfSyncCount > 0
                     ? ` (${yearlyClassSubjectMatrix.outOfSyncCount})`
                     : ''}
@@ -1169,7 +1248,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         <div className="bg-white/92 dark:bg-[#0c1420]/92 rounded-2xl border border-stone-300 dark:border-emerald-500/20 overflow-hidden shadow-sm">
           {/* Month Horizontal Selector */}
           <div className="p-2.5 border-b border-stone-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto scrollbar-none bg-[#f7f5f0] dark:bg-[#08101a]">
-            {ACADEMIC_CALENDAR_2026_MONTHS.map(m => (
+            {yearMonths.map(m => (
               <button
                 key={m.month}
                 type="button"
@@ -1266,7 +1345,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         /* Desktop & Print Authentic 3-Month Horizontal Sheet View (Matches the 4 Attached School Calendar Images) */
         <div className="space-y-6">
           {quartersToRender.map(quarterNum => {
-            const quarterMonths = ACADEMIC_CALENDAR_2026_MONTHS.filter(
+            const quarterMonths = yearMonths.filter(
               m => m.quarter === quarterNum
             );
             return (
@@ -1285,7 +1364,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                     {calendar.institutionTitle || 'Icon Dreams School & College, Rangpur'}
                   </div>
                   <div className="text-[11px] font-semibold text-[#145343] dark:text-emerald-400">
-                    {quarterMonths.map(m => m.title.replace("'26", '')).join(' · ')}
+                    {quarterMonths.map(m => m.title.replace(/'\d{2}$/, '')).join(' · ')}
                   </div>
                 </div>
 
@@ -1630,14 +1709,39 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               </div>
 
               <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => void handleResetDayToDefault()}
-                  className="px-3 py-2 text-xs font-semibold text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>ডিফল্টে রিসেট</span>
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => void handleResetDayToDefault()}
+                    className="px-3 py-2 text-xs font-semibold text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>ডিফল্টে রিসেট</span>
+                  </button>
+
+                  {(editPrimaryColor === 'olive' || editSecondaryColor === 'olive') && editingDaySeed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetDate = editingDaySeed.dateKey;
+                        const targetTitle =
+                          (editHasSecondary && editSecondaryColor === 'olive'
+                            ? editSecondaryLabel
+                            : editPrimaryLabel) || undefined;
+                        setEditingDaySeed(null);
+                        setWhatsAppExamModal({
+                          open: true,
+                          dateKey: targetDate,
+                          examTitle: targetTitle,
+                        });
+                      }}
+                      className="px-3 py-2 text-xs font-bold text-white bg-[#16a34a] hover:bg-[#15803d] rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp Exam Notice</span>
+                    </button>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
@@ -1661,6 +1765,22 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
           </div>
         </div>
       )}
+
+      <WhatsAppNoticeModal
+        isOpen={whatsAppExamModal.open}
+        onClose={() => setWhatsAppExamModal({ open: false })}
+        settings={{ ...settings, academicYear: activeAcademicYear }}
+        classes={classes}
+        teachers={teachers}
+        periodTimings={settings.periodTimings}
+        proxyLogs={proxyLogs}
+        calendarOverrides={calendar.customOverrides}
+        initialMode="exam"
+        initialAudience="guardians"
+        initialDate={whatsAppExamModal.dateKey}
+        initialExamTitle={whatsAppExamModal.examTitle}
+        onSaveTemplates={!readOnly ? onUpdateWhatsAppTemplates : undefined}
+      />
     </div>
   );
 };

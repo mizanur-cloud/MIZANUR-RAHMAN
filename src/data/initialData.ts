@@ -302,7 +302,7 @@ export const INITIAL_SETTINGS: SchoolSettings = {
   schoolAddress: 'Campus Avenue, Central Academic District',
   schoolEiin: '140715',
   schoolCode: '5333',
-  academicYear: '2026-2027',
+  academicYear: '2027',
   principalName: 'Prof. Md. Shamsul Haque',
   workingDays: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'],
   periodTimings: [

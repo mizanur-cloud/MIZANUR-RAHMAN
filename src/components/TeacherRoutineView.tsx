@@ -29,6 +29,7 @@ import {
   Clock,
   QrCode,
   ScanLine,
+  Link2,
   X,
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
@@ -39,6 +40,7 @@ import { exportAllTeachersPdf, exportTeacherPdf } from '../services/exportPdf';
 import { AppState } from '../services/storage';
 import { TeacherQrModal } from './TeacherQrModal';
 import { TeacherQrScannerOverlay } from './TeacherQrScannerOverlay';
+import { buildTeacherRoutineUrl } from '../utils/teacherQrUtils';
 import {
   getCombinedHinduRoom,
   getCombinedHinduTeacherId,
@@ -84,6 +86,8 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('grid');
   const [copiedSchedule, setCopiedSchedule] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const copiedLinkTimerRef = useRef<number | null>(null);
   const [showMobileActions, setShowMobileActions] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -100,9 +104,16 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
   const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
+    setCopiedLink(false);
+  }, [selectedTeacherId]);
+
+  useEffect(() => {
     return () => {
       if (scanNoticeTimerRef.current) {
         window.clearTimeout(scanNoticeTimerRef.current);
+      }
+      if (copiedLinkTimerRef.current) {
+        window.clearTimeout(copiedLinkTimerRef.current);
       }
     };
   }, []);
@@ -278,6 +289,47 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
     setTimeout(() => setCopiedSchedule(false), 2500);
   };
 
+  const handleShareViaLink = async () => {
+    if (!selectedTeacher) return;
+    const shareUrl = buildTeacherRoutineUrl(selectedTeacher.id);
+    let copied = false;
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = shareUrl;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedLink(true);
+      if (copiedLinkTimerRef.current) {
+        window.clearTimeout(copiedLinkTimerRef.current);
+      }
+      copiedLinkTimerRef.current = window.setTimeout(() => {
+        setCopiedLink(false);
+      }, 2500);
+    }
+  };
+
   const handleQrTeacherMatched = (matchedTeacher: Teacher) => {
     setSearchQuery('');
     setSelectedTeacherId(matchedTeacher.id);
@@ -445,6 +497,20 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => void handleShareViaLink()}
+                    disabled={!selectedTeacher}
+                    className={`min-h-[40px] px-3 py-2 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                      copiedLink
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800'
+                    }`}
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                    <span>{copiedLink ? 'লিংক কপি হয়েছে!' : 'লিংক শেয়ার'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => window.print()}
                     className="min-h-[40px] px-3 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 dark:bg-slate-800 rounded-xl flex items-center justify-center gap-1.5"
                   >
@@ -509,7 +575,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsScannerOpen(true)}
-                    className="min-h-[40px] px-3 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f4235] rounded-xl flex items-center justify-center gap-1.5"
+                    className="col-span-2 min-h-[40px] px-3 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f4235] rounded-xl flex items-center justify-center gap-1.5"
                   >
                     <ScanLine className="w-3.5 h-3.5" />
                     <span>QR স্ক্যানার</span>
@@ -628,6 +694,21 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                 >
                   {copiedSchedule ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedSchedule ? 'কপি হয়েছে!' : 'কপি রুটিন'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShareViaLink()}
+                  disabled={!selectedTeacher}
+                  title="Copy direct link to this teacher's routine for WhatsApp or messaging apps"
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 ${
+                    copiedLink
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dfece6] dark:hover:bg-emerald-900/50 border border-[#bfd5cc] dark:border-emerald-800'
+                  }`}
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                  <span>{copiedLink ? 'Link Copied!' : 'Share via Link'}</span>
                 </button>
 
                 <button

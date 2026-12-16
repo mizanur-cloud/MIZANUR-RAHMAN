@@ -395,7 +395,7 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
             <span>{readOnly ? 'Public Viewer (Read-Only)' : 'Admin Workspace'}</span>
           </div>
           <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-white tracking-tight mt-0.5">
-            বার্ষিক লেসন প্ল্যান ও পাঠ পরিকল্পনা (Annual Lesson Plan)
+            Annual Lesson Plan
           </h2>
         </div>
 
@@ -542,7 +542,10 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
               Total Planned Classes
             </div>
             <div className="text-lg font-bold font-mono tabular-nums text-[#145343] dark:text-emerald-400 mt-0.5">
-              {summary.totalPlannedClasses}
+              {summary.totalPlannedClasses}{' '}
+              <span className="text-xs font-normal text-stone-500 dark:text-slate-400">
+                (সম্পন্ন: {summary.completedPlannedClasses})
+              </span>
             </div>
           </div>
 

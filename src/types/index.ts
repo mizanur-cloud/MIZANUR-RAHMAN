@@ -105,6 +105,21 @@ export interface ReligionScheduleSettings {
   combinedSlots?: { day: DayOfWeek; periodIndex: number }[]; // Optional pinned combined religion slots
 }
 
+export type WhatsAppTemplateKey =
+  | 'substitutionTeachersGroup'
+  | 'substitutionTeacherIndividual'
+  | 'substitutionGuardians'
+  | 'examTeachers'
+  | 'examGuardians';
+
+export interface WhatsAppMessageTemplates {
+  substitutionTeachersGroup?: string;
+  substitutionTeacherIndividual?: string;
+  substitutionGuardians?: string;
+  examTeachers?: string;
+  examGuardians?: string;
+}
+
 export interface SchoolSettings {
   schoolName: string;
   schoolAddress: string;
@@ -117,6 +132,7 @@ export interface SchoolSettings {
   religionSchedule?: ReligionScheduleSettings;
   defaultMaxDailyPeriods?: number;
   defaultMaxWorkingDays?: number;
+  whatsappTemplates?: WhatsAppMessageTemplates;
 }
 
 export type ConflictType =

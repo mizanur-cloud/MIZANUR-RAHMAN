@@ -86,7 +86,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Radio className="w-4 h-4 shrink-0" />
-              <span className="truncate">স্মার্ট লাইভ ড্যাশবোর্ড</span>
+              <span className="truncate">Smart Live Dashboard</span>
             </span>
             <span className="relative flex h-2 w-2 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -100,7 +100,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             className="w-full px-2.5 py-2 text-xs font-bold text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border border-stone-200/90 dark:border-slate-800 rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
           >
             <ClipboardList className="w-4 h-4 text-[#145343] dark:text-[#e5b95c] shrink-0" />
-            <span className="truncate">বার্ষিক সিলেবাস ও প্ল্যান</span>
+            <span className="truncate">Annual Lesson Plan</span>
           </button>
 
           <button

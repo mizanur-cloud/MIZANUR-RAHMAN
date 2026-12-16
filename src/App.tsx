@@ -26,11 +26,14 @@ import {
   Teacher,
   ThemeMood,
   TimetableEntry,
+  WhatsAppMessageTemplates,
 } from './types';
 import {
   AppState,
   clearSensitiveOfflineCaches,
+  createDefaultAcademicCalendar,
   loadStoredAcademicCalendar,
+  loadStoredActiveCalendarYear,
   loadStoredAnnualPlans,
   loadStoredDailyAbsences,
   loadStoredData,
@@ -39,12 +42,19 @@ import {
   resetToDefaults,
   saveRoutineSnapshot,
   saveStoredAcademicCalendar,
+  saveStoredActiveCalendarYear,
   saveStoredAnnualPlans,
   saveStoredDailyAbsences,
   saveStoredData,
   saveStoredLessonPlans,
   saveStoredProxyLogs,
 } from './services/storage';
+import {
+  resolveCalendarYearKey,
+  SUPPORTED_CALENDAR_YEARS,
+  SupportedCalendarYear,
+} from './data/academicCalendarRegistry';
+import { isLegacyDraft2027Calendar } from './data/academicCalendar2027';
 import { detectAllConflicts } from './services/conflictDetector';
 import { generateSmartTimetable, autoFixRoutine, GenerationOptions, GenerationResult } from './services/routineGenerator';
 import { syncTeacherAssignmentsToClasses, syncClassesToTeachers } from './services/teacherSubjectSync';
@@ -208,8 +218,36 @@ export default function App() {
   const [dailyAbsences, setDailyAbsences] = useState<Record<string, DailyAbsenceRecord>>({});
   const [annualPlans, setAnnualPlans] = useState<AnnualSubjectPlan[]>(() => loadStoredAnnualPlans());
   const [lessonPlans, setLessonPlans] = useState<LessonPlanEntry[]>(() => loadStoredLessonPlans());
-  const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarDoc>(() =>
-    loadStoredAcademicCalendar(data.settings.academicYear || '2026')
+  const [selectedCalendarYear, setSelectedCalendarYear] = useState<SupportedCalendarYear>(() =>
+    loadStoredActiveCalendarYear()
+  );
+  const [academicCalendarsByYear, setAcademicCalendarsByYear] = useState<
+    Record<SupportedCalendarYear, AcademicCalendarDoc>
+  >(() => ({
+    '2026': loadStoredAcademicCalendar('2026'),
+    '2027': loadStoredAcademicCalendar('2027'),
+  }));
+  const academicCalendar = academicCalendarsByYear[selectedCalendarYear];
+  const calendarScopedSettings = useMemo(
+    () => ({
+      ...data.settings,
+      academicYear: selectedCalendarYear,
+    }),
+    [data.settings, selectedCalendarYear]
+  );
+  const combinedCalendarOffDates = useMemo(
+    () => [
+      ...(academicCalendarsByYear['2026'].offDates || []),
+      ...(academicCalendarsByYear['2027'].offDates || []),
+    ],
+    [academicCalendarsByYear]
+  );
+  const combinedCalendarOverrides = useMemo(
+    () => ({
+      ...(academicCalendarsByYear['2026'].customOverrides || {}),
+      ...(academicCalendarsByYear['2027'].customOverrides || {}),
+    }),
+    [academicCalendarsByYear]
   );
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -244,6 +282,15 @@ export default function App() {
       setActionNotice(null);
     }, 3600);
   }, []);
+
+  const handleSelectCalendarYear = useCallback(
+    (year: SupportedCalendarYear) => {
+      setSelectedCalendarYear(year);
+      saveStoredActiveCalendarYear(year);
+      showNotice(`Academic Calendar ${year} সক্রিয় করা হয়েছে।`);
+    },
+    [showNotice]
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', themeMood === 'night');
@@ -485,20 +532,78 @@ export default function App() {
     return () => unsub();
   }, [showNotice]);
 
+  const legacy2027CloudReplacedRef = useRef(false);
+  const [needsLegacy2027CloudSync, setNeedsLegacy2027CloudSync] = useState(false);
+
   useEffect(() => {
-    const activeYear = data.settings.academicYear || '2026';
-    const unsub = subscribeAcademicCalendar(
-      activeYear,
-      cloudCal => {
-        if (cloudCal) {
-          setAcademicCalendar(cloudCal);
-          saveStoredAcademicCalendar(cloudCal);
-        }
-      },
-      msg => showNotice(msg)
+    const unsubs = SUPPORTED_CALENDAR_YEARS.map(yearKey =>
+      subscribeAcademicCalendar(
+        yearKey,
+        cloudCal => {
+          if (cloudCal) {
+            if (
+              yearKey === '2027' &&
+              isLegacyDraft2027Calendar(cloudCal.offDates, cloudCal.customOverrides)
+            ) {
+              const fresh2027 = createDefaultAcademicCalendar('2027');
+              setAcademicCalendarsByYear(prev => ({
+                ...prev,
+                '2027': fresh2027,
+              }));
+              saveStoredAcademicCalendar(fresh2027);
+              setNeedsLegacy2027CloudSync(true);
+              return;
+            }
+            const normalized: AcademicCalendarDoc = {
+              ...cloudCal,
+              id: yearKey,
+              academicYear: yearKey,
+            };
+            setAcademicCalendarsByYear(prev => ({
+              ...prev,
+              [yearKey]: normalized,
+            }));
+            saveStoredAcademicCalendar(normalized);
+          }
+        },
+        msg => showNotice(msg)
+      )
     );
-    return () => unsub();
-  }, [data.settings.academicYear, showNotice]);
+    return () => {
+      unsubs.forEach(unsub => unsub());
+    };
+  }, [showNotice]);
+
+  useEffect(() => {
+    if (
+      !needsLegacy2027CloudSync ||
+      legacy2027CloudReplacedRef.current ||
+      !authReady ||
+      !canEdit ||
+      !email ||
+      !firebaseUser
+    ) {
+      return;
+    }
+    legacy2027CloudReplacedRef.current = true;
+    const fresh2027 = createDefaultAcademicCalendar('2027');
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    void saveAcademicCalendarToCloud({
+      calendar: fresh2027,
+      actorUid: firebaseUser.uid,
+      actorEmail: email,
+      actorName: displayName,
+      actorRole,
+      summary: 'অফিসিয়াল PDF অনুযায়ী ২০২৭ একাডেমিক ক্যালেন্ডার আপডেট',
+    })
+      .then(() => {
+        setNeedsLegacy2027CloudSync(false);
+      })
+      .catch(err => {
+        legacy2027CloudReplacedRef.current = false;
+        console.error('Failed to auto-update 2027 academic calendar in cloud:', err);
+      });
+  }, [needsLegacy2027CloudSync, authReady, canEdit, email, firebaseUser, displayName, isSuperAdmin]);
 
   useEffect(() => {
     if (!canEdit) {
@@ -653,6 +758,26 @@ export default function App() {
       });
     },
     [canEdit, email, displayName, isSuperAdmin, showNotice]
+  );
+
+  const handleUpdateWhatsAppTemplates = useCallback(
+    (cleanedTemplates: WhatsAppMessageTemplates) => {
+      commitData(
+        prev => {
+          const nextSettings = { ...prev.settings };
+          if (Object.keys(cleanedTemplates).length > 0) {
+            nextSettings.whatsappTemplates = cleanedTemplates;
+          } else {
+            delete nextSettings.whatsappTemplates;
+          }
+          return { ...prev, settings: nextSettings };
+        },
+        'WhatsApp নোটিশ টেমপ্লেট সংরক্ষিত হয়েছে।',
+        'settings_update',
+        'WhatsApp মেসেজ টেমপ্লেট কাস্টমাইজেশন আপডেট'
+      );
+    },
+    [commitData]
   );
 
   const handleUndo = useCallback(() => {
@@ -2100,13 +2225,24 @@ export default function App() {
       showNotice('অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin একাডেমিক ক্যালেন্ডার পরিবর্তন করতে পারবেন।');
       return;
     }
-    const prevCalendar = academicCalendar;
-    setAcademicCalendar(nextCalendar);
-    saveStoredAcademicCalendar(nextCalendar);
+    const yearKey = resolveCalendarYearKey(
+      nextCalendar.academicYear || nextCalendar.id || selectedCalendarYear
+    );
+    const normalizedCalendar: AcademicCalendarDoc = {
+      ...nextCalendar,
+      id: yearKey,
+      academicYear: yearKey,
+    };
+    const prevCalendar = academicCalendarsByYear[yearKey];
+    setAcademicCalendarsByYear(prev => ({
+      ...prev,
+      [yearKey]: normalizedCalendar,
+    }));
+    saveStoredAcademicCalendar(normalizedCalendar);
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
     try {
       await saveAcademicCalendarToCloud({
-        calendar: nextCalendar,
+        calendar: normalizedCalendar,
         actorUid: firebaseUser.uid,
         actorEmail: email,
         actorName: displayName,
@@ -2114,7 +2250,10 @@ export default function App() {
         summary,
       });
     } catch (err) {
-      setAcademicCalendar(prevCalendar);
+      setAcademicCalendarsByYear(prev => ({
+        ...prev,
+        [yearKey]: prevCalendar,
+      }));
       saveStoredAcademicCalendar(prevCalendar);
       console.error('Failed to save academic calendar:', err);
       showNotice('একাডেমিক ক্যালেন্ডার ক্লাউডে সংরক্ষণ করতে সমস্যা হয়েছে।');
@@ -2126,18 +2265,19 @@ export default function App() {
       showNotice('অনুমতি নেই: লেসন প্ল্যান সিঙ্ক করতে Admin লগইন প্রয়োজন।');
       return 0;
     }
-    const activeYear = data.settings.academicYear || '2026';
+    const activeYear = selectedCalendarYear;
+    const activeCal = academicCalendarsByYear[activeYear];
     const updatedList: AnnualSubjectPlan[] = [];
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
 
     for (const plan of annualPlans) {
-      if (plan.academicYear !== activeYear) continue;
+      if (resolveCalendarYearKey(plan.academicYear) !== activeYear) continue;
       const { updatedPlan, changed } = syncAnnualPlanDatesWithRoutine({
         plan,
         workingDays: data.settings.workingDays,
         entries: data.entries,
         offDates,
-        calendarOverrides: academicCalendar.customOverrides,
+        calendarOverrides: activeCal.customOverrides,
         academicYearFallback: activeYear,
         classes: data.classes,
         syncPlannedTotal: true,
@@ -2177,11 +2317,12 @@ export default function App() {
       showNotice('অনুমতি নেই: সকল বিষয়ে বার্ষিক ক্লাস সংখ্যা সিঙ্ক করতে Admin লগইন প্রয়োজন।');
       return 0;
     }
-    const activeYear = data.settings.academicYear || '2026';
+    const activeYear = selectedCalendarYear;
+    const activeCal = academicCalendarsByYear[activeYear];
     const calendarStats = getCalendarActiveClassStats({
       academicYear: activeYear,
-      offDates: academicCalendar.offDates,
-      calendarOverrides: academicCalendar.customOverrides,
+      offDates: activeCal.offDates,
+      calendarOverrides: activeCal.customOverrides,
       workingDays: data.settings.workingDays,
     });
     const subjectIdSet = new Set(data.subjects.map(s => s.id));
@@ -2222,8 +2363,8 @@ export default function App() {
           entries: data.entries,
           workingDays: data.settings.workingDays,
           academicYear: activeYear,
-          offDates: academicCalendar.offDates,
-          calendarOverrides: academicCalendar.customOverrides,
+          offDates: activeCal.offDates,
+          calendarOverrides: activeCal.customOverrides,
           calendarStats,
         });
         if (res.yearlyTotal <= 0) continue;
@@ -2236,8 +2377,8 @@ export default function App() {
             plan: existing,
             workingDays: data.settings.workingDays,
             entries: data.entries,
-            offDates: academicCalendar.offDates,
-            calendarOverrides: academicCalendar.customOverrides,
+            offDates: activeCal.offDates,
+            calendarOverrides: activeCal.customOverrides,
             academicYearFallback: activeYear,
             classes: data.classes,
             syncPlannedTotal: true,
@@ -2260,7 +2401,7 @@ export default function App() {
             classId: cls.id,
             subjectId: subId,
             totalClassesPlanned: targetTotal,
-            completedClasses: 0,
+            completedClasses: Math.min(targetTotal, res.elapsedByToday || 0),
             topics: [],
             fileRefs: [],
             updatedAt: new Date().toISOString(),
@@ -2320,14 +2461,7 @@ export default function App() {
       return;
     }
 
-    const offDateSet = new Set(academicCalendar.offDates);
-    const offDatesKey = [...academicCalendar.offDates].sort().join(',');
-    const overridesObj = academicCalendar.customOverrides || {};
-    const overridesKey = Object.keys(overridesObj)
-      .sort()
-      .map(k => `${k}:${overridesObj[k].color || ''}:${overridesObj[k].secondaryColor || ''}`)
-      .join('|');
-    const activeYearFallback = data.settings.academicYear || '2026';
+    const activeYearFallback = selectedCalendarYear;
     const jsDayNames: DayOfWeek[] = [
       'Sunday',
       'Monday',
@@ -2343,21 +2477,32 @@ export default function App() {
     for (const plan of annualPlans) {
       if (!Array.isArray(plan.topics) || plan.topics.length === 0) continue;
 
+      const planYearKey = resolveCalendarYearKey(plan.academicYear || activeYearFallback);
+      const planCal = academicCalendarsByYear[planYearKey];
+      const planOffDates = planCal.offDates || [];
+      const planOffDateSet = new Set(planOffDates);
+      const planOffDatesKey = [...planOffDates].sort().join(',');
+      const planOverridesObj = planCal.customOverrides || {};
+      const planOverridesKey = Object.keys(planOverridesObj)
+        .sort()
+        .map(k => `${k}:${planOverridesObj[k].color || ''}:${planOverridesObj[k].secondaryColor || ''}`)
+        .join('|');
+
       const { activeDays: preActiveDays, hasExplicitRoutineEntries: preHasExplicit } =
         syncAnnualPlanDatesWithRoutine({
           plan,
           workingDays: data.settings.workingDays,
           entries: data.entries,
-          offDates: academicCalendar.offDates,
-          calendarOverrides: overridesObj,
-          academicYearFallback: activeYearFallback,
+          offDates: planOffDates,
+          calendarOverrides: planOverridesObj,
+          academicYearFallback: planYearKey,
           classes: data.classes,
           syncPlannedTotal: false,
         });
 
-      const currentSig = `${plan.academicYear || activeYearFallback}|${preActiveDays.join(',')}|${
+      const currentSig = `${planYearKey}|${preActiveDays.join(',')}|${
         preHasExplicit ? '1' : '0'
-      }|${offDatesKey}|${overridesKey}`;
+      }|${planOffDatesKey}|${planOverridesKey}`;
       const prevSig = prevRoutineSigByPlanRef.current.get(plan.id);
       prevRoutineSigByPlanRef.current.set(plan.id, currentSig);
 
@@ -2368,9 +2513,9 @@ export default function App() {
           plan,
           workingDays: data.settings.workingDays,
           entries: data.entries,
-          offDates: academicCalendar.offDates,
-          calendarOverrides: overridesObj,
-          academicYearFallback: activeYearFallback,
+          offDates: planOffDates,
+          calendarOverrides: planOverridesObj,
+          academicYearFallback: planYearKey,
           classes: data.classes,
           syncPlannedTotal: isRoutineOrCalendarModified,
         });
@@ -2380,8 +2525,8 @@ export default function App() {
         if (
           !isActiveAcademicClassDate({
             dateKey: t.date,
-            offDateSet,
-            calendarOverrides: overridesObj,
+            offDateSet: planOffDateSet,
+            calendarOverrides: planOverridesObj,
             workingDays: data.settings.workingDays,
           })
         ) {
@@ -2468,10 +2613,9 @@ export default function App() {
     data.classes,
     data.subjects,
     data.entries,
-    data.settings.academicYear,
+    selectedCalendarYear,
     data.settings.workingDays,
-    academicCalendar.offDates,
-    academicCalendar.customOverrides,
+    academicCalendarsByYear,
     authReady,
     canEdit,
     email,
@@ -2525,7 +2669,7 @@ export default function App() {
         errorCount={errorCount}
         warningCount={warningCount}
         schoolName={data.settings.schoolName}
-        academicYear={data.settings.academicYear}
+        academicYear={selectedCalendarYear}
         themeMood={themeMood}
         onChangeThemeMood={setThemeMood}
         canUndo={canEdit && past.length > 0}
@@ -2717,7 +2861,7 @@ export default function App() {
                   </div>
                   <div className="text-right text-[11px] text-slate-700">
                     <div className="font-bold text-[#145343]">
-                      Academic Session: {data.settings.academicYear}
+                      Academic Session: {selectedCalendarYear}
                     </div>
                     <div>Principal: {data.settings.principalName}</div>
                   </div>
@@ -2735,9 +2879,9 @@ export default function App() {
                   proxyLogs={proxyLogs}
                   annualPlans={annualPlans}
                   lessonPlans={lessonPlans}
-                  offDates={academicCalendar.offDates}
-                  calendarOverrides={academicCalendar.customOverrides}
-                  settings={data.settings}
+                  offDates={combinedCalendarOffDates}
+                  calendarOverrides={combinedCalendarOverrides}
+                  settings={calendarScopedSettings}
                   onSelectClassSection={(cId, sId) => {
                     setSelectedClassId(cId);
                     setSelectedSectionId(sId);
@@ -2747,6 +2891,7 @@ export default function App() {
                     setSelectedTeacherId(tId);
                     setActiveTab('teachers');
                   }}
+                  onUpdateWhatsAppTemplates={canEdit ? handleUpdateWhatsAppTemplates : undefined}
                 />
               )}
 
@@ -2824,7 +2969,7 @@ export default function App() {
                   subjects={data.subjects}
                   teachers={data.teachers}
                   entries={data.entries}
-                  settings={data.settings}
+                  settings={calendarScopedSettings}
                   selectedClassId={selectedClassId}
                   setSelectedClassId={setSelectedClassId}
                   annualPlans={annualPlans}
@@ -2845,6 +2990,8 @@ export default function App() {
                   onOpenAcademicCalendar={() => setActiveTab('academic-calendar')}
                   dailyAbsences={dailyAbsences}
                   proxyLogs={proxyLogs}
+                  selectedCalendarYear={selectedCalendarYear}
+                  onSelectCalendarYear={handleSelectCalendarYear}
                 />
               )}
 
@@ -2854,8 +3001,10 @@ export default function App() {
                   annualPlans={annualPlans}
                   classes={data.classes}
                   subjects={data.subjects}
+                  teachers={data.teachers}
+                  proxyLogs={proxyLogs}
                   entries={data.entries}
-                  settings={data.settings}
+                  settings={calendarScopedSettings}
                   actorUid={firebaseUser?.uid}
                   actorName={displayName}
                   readOnly={!canEdit}
@@ -2863,12 +3012,15 @@ export default function App() {
                   onSyncAnnualPlansWithOffDays={handleSyncAllAnnualPlansWithOffDays}
                   onApplyYearlyCountsToAnnualPlans={handleApplyYearlyCountsToAllSubjects}
                   onOpenAnnualPlan={() => setActiveTab('annual-plan')}
+                  onUpdateWhatsAppTemplates={canEdit ? handleUpdateWhatsAppTemplates : undefined}
+                  selectedCalendarYear={selectedCalendarYear}
+                  onSelectCalendarYear={handleSelectCalendarYear}
                 />
               )}
 
               {activeTab === 'proxy' && canEdit && (
                 <ProxyRoutineView
-                  settings={data.settings}
+                  settings={calendarScopedSettings}
                   teachers={data.teachers}
                   classes={data.classes}
                   subjects={data.subjects}
@@ -2876,6 +3028,7 @@ export default function App() {
                   entries={data.entries}
                   proxyLogs={proxyLogs}
                   dailyAbsences={dailyAbsences}
+                  calendarOverrides={combinedCalendarOverrides}
                   onSaveProxyLog={handleSaveProxyLog}
                   onSaveMultipleProxyLogs={handleSaveMultipleProxyLogs}
                   onUpdateProxyStatus={handleUpdateProxyStatus}
@@ -2884,6 +3037,7 @@ export default function App() {
                   actorEmail={email || undefined}
                   actorName={displayName}
                   actorRole={isSuperAdmin ? 'super_admin' : 'admin'}
+                  onUpdateWhatsAppTemplates={handleUpdateWhatsAppTemplates}
                 />
               )}
 
@@ -2991,7 +3145,7 @@ export default function App() {
               </>
             )}
             <span>·</span>
-            <span>Academic Year: {data.settings.academicYear}</span>
+            <span>Academic Year: {selectedCalendarYear}</span>
             <span>·</span>
             <span>Principal: {data.settings.principalName}</span>
           </div>
@@ -3175,17 +3329,22 @@ export default function App() {
           <SettingsModal
             isOpen={isSettingsOpen}
             onClose={() => setIsSettingsOpen(false)}
-            settings={data.settings}
+            settings={calendarScopedSettings}
             teachers={data.teachers}
             subjects={data.subjects}
-            onUpdateSettings={settings =>
+            onUpdateSettings={nextSettings => {
+              const trimmedYear = nextSettings.academicYear.trim();
+              if (trimmedYear === '2026' || trimmedYear === '2027') {
+                setSelectedCalendarYear(trimmedYear);
+                saveStoredActiveCalendarYear(trimmedYear);
+              }
               commitData(
-                prev => ({ ...prev, settings }),
+                prev => ({ ...prev, settings: nextSettings }),
                 'বিদ্যালয় ও বেল সেটিংস সংরক্ষিত হয়েছে।',
                 'settings_update',
                 'বিদ্যালয়, পিরিয়ড ও বেল সেটিংস আপডেট'
-              )
-            }
+              );
+            }}
             onResetToDefaults={handleResetToDefaults}
             fullAppState={data}
             onImportBackup={handleImportBackup}

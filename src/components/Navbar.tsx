@@ -146,7 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="flex items-center gap-1.5">
                 <span
                   className={`font-bold text-stone-900 dark:text-white tracking-tight leading-none group-hover:text-[#145343] dark:group-hover:text-emerald-400 transition-colors truncate ${
-                    isMobileView ? 'text-[13px] max-w-[195px]' : 'text-sm sm:text-base max-w-[165px] sm:max-w-[240px]'
+                    isMobileView ? 'text-[13px] max-w-[195px]' : 'text-sm sm:text-base max-w-[180px] sm:max-w-[270px]'
                   }`}
                 >
                   {schoolName}
@@ -178,7 +178,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
               </span>
               <Radio className="w-3.5 h-3.5 shrink-0" />
-              <span>Live Dashboard</span>
+              <span>Smart Live Dashboard</span>
             </button>
 
             <button
@@ -230,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>Annual Plan</span>
+              <span>Annual Lesson Plan</span>
             </button>
 
             <button
@@ -508,7 +508,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             <Radio className="w-3 h-3 shrink-0" />
-            <span>Live Dashboard</span>
+            <span>Smart Live Dashboard</span>
           </button>
           <button
             type="button"
@@ -553,7 +553,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             <BookOpen className="w-3 h-3" />
-            <span>Annual Plan</span>
+            <span>Annual Lesson Plan</span>
           </button>
           <button
             type="button"

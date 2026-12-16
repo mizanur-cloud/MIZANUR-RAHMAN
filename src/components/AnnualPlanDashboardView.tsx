@@ -19,6 +19,7 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   BookOpen,
   CalendarDays,
   CalendarOff,
@@ -47,6 +48,11 @@ import {
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
 import { isPlayOrNursery } from '../services/parallelSubjects';
+import {
+  resolveCalendarYearKey,
+  SUPPORTED_CALENDAR_YEARS,
+  SupportedCalendarYear,
+} from '../data/academicCalendarRegistry';
 import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
 import {
   arrayBufferToBase64,
@@ -78,6 +84,7 @@ import {
 import { getFreshIdToken } from '../services/rbacService';
 import { AnnualLessonPlanModule } from './AnnualLessonPlanModule';
 import { TeacherAbsenceHeatmap } from './TeacherAbsenceHeatmap';
+import { TermClassChartView } from './TermClassChartView';
 
 interface AnnualPlanDashboardViewProps {
   classes: SchoolClass[];
@@ -114,6 +121,8 @@ interface AnnualPlanDashboardViewProps {
   onOpenAcademicCalendar?: () => void;
   dailyAbsences?: Record<string, DailyAbsenceRecord>;
   proxyLogs?: ProxyLogEntry[];
+  selectedCalendarYear?: SupportedCalendarYear;
+  onSelectCalendarYear?: (year: SupportedCalendarYear) => void;
 }
 
 interface PendingUploadImportState {
@@ -164,11 +173,13 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   onOpenAcademicCalendar,
   dailyAbsences = {},
   proxyLogs = [],
+  selectedCalendarYear,
+  onSelectCalendarYear,
 }) => {
   const { isMobileView } = useViewMode();
-  const [viewMode, setViewMode] = useState<'tracker' | 'syllabus'>('tracker');
+  const [viewMode, setViewMode] = useState<'tracker' | 'term_chart' | 'syllabus'>('tracker');
   const activeClass = classes.find(c => c.id === selectedClassId) || classes[0];
-  const academicYear = settings.academicYear || String(new Date().getFullYear());
+  const academicYear = resolveCalendarYearKey(selectedCalendarYear || settings.academicYear);
   const offDateSet = useMemo(() => new Set(offDates), [offDates]);
   const calendarStats = useMemo(
     () =>
@@ -369,7 +380,10 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
       });
       const weeklyPeriods = yearlyCount.weeklyPeriods;
       const suggestedTotal = Math.max(1, yearlyCount.yearlyTotal);
-      const progress = computeAnnualProgress(plan, suggestedTotal);
+      const elapsedByToday = Math.max(0, Math.min(MAX_ANNUAL_CLASSES, yearlyCount.elapsedByToday));
+      const progress = computeAnnualProgress(plan, suggestedTotal, {
+        elapsedSuggested: elapsedByToday,
+      });
       const assignedTeachers = teachersBySubjectId.get(subId) || [];
       const filledTopicsCount = (plan?.topics || []).filter(t => t.topic.trim().length > 0).length;
       return {
@@ -378,6 +392,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
         plan,
         weeklyPeriods,
         suggestedTotal,
+        elapsedByToday,
         yearlyCountSource: yearlyCount.source,
         progress,
         filledTopicsCount,
@@ -659,8 +674,8 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   ) => {
     if (readOnly) return;
     const working = buildWorkingPlan(row);
-    const total = Math.max(1, Math.min(MAX_ANNUAL_CLASSES, working.totalClassesPlanned));
-    const nextCompleted = Math.max(0, Math.min(total, (working.completedClasses || 0) + delta));
+    const total = Math.max(1, Math.min(MAX_ANNUAL_CLASSES, row.progress.total));
+    const nextCompleted = Math.max(0, Math.min(total, row.progress.completed + delta));
     if (nextCompleted === working.completedClasses && row.plan) return;
     working.totalClassesPlanned = total;
     working.completedClasses = nextCompleted;
@@ -734,11 +749,13 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     working.topics = working.topics.map(t =>
       t.id === topicId ? { ...t, isCompleted: nextDone } : t
     );
-    const total = Math.max(1, working.totalClassesPlanned);
-    working.completedClasses = Math.max(
-      0,
-      Math.min(total, (working.completedClasses || 0) + (nextDone ? 1 : -1))
-    );
+    const total = Math.max(1, activeRow.progress.total);
+    if (activeRow.progress.completedSource !== 'calendar') {
+      working.completedClasses = Math.max(
+        0,
+        Math.min(total, activeRow.progress.completed + (nextDone ? 1 : -1))
+      );
+    }
     await persistPlanUpdate(
       working,
       `${activeClass.name} (${activeRow.subject.name}): ক্লাস #${target.classNumber} ${
@@ -926,6 +943,19 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
     await persistPlanUpdate(
       working,
       `${activeClass.name} (${activeRow.subject.name}): টপিক তালিকা অনুযায়ী সম্পন্ন ক্লাস (${working.completedClasses}) সিঙ্ক`
+    );
+  };
+
+  const handleSyncCompletedFromCalendar = async () => {
+    if (!activeRow || readOnly) return;
+    const working = buildWorkingPlan(activeRow);
+    const nextCompleted = Math.min(working.totalClassesPlanned, activeRow.elapsedByToday);
+    working.completedClasses = nextCompleted;
+    setCompletedDraft(String(nextCompleted));
+    await persistPlanUpdate(
+      working,
+      `${activeClass.name} (${activeRow.subject.name}): ক্যালেন্ডার অনুযায়ী আজ পর্যন্ত সম্পন্ন (${nextCompleted}) সিঙ্ক`,
+      `${activeRow.subject.name}: ক্যালেন্ডার ও রুটিন অনুযায়ী আজ পর্যন্ত সম্পন্ন ক্লাস (${nextCompleted}) সেট হয়েছে।`
     );
   };
 
@@ -1271,40 +1301,77 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
           />
         )}
 
-        {/* Sub-module Switcher */}
-        <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setViewMode('tracker')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-              viewMode === 'tracker'
-                ? 'bg-[#145343] dark:bg-emerald-600 text-white'
-                : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>শ্রেণি ও বিষয়ভিত্তিক ক্লাস প্ল্যান (Routine)</span>
-          </button>
+        {/* Sub-module Switcher + 2026/2027 Calendar Slot Toggle */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('tracker')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                viewMode === 'tracker'
+                  ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                  : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>শ্রেণি ও বিষয়ভিত্তিক ক্লাস প্ল্যান (Routine)</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setViewMode('syllabus')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-              viewMode === 'syllabus'
-                ? 'bg-[#145343] dark:bg-emerald-600 text-white'
-                : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>সাধারণ অধ্যায়ভিত্তিক তালিকা</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('term_chart')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                viewMode === 'term_chart'
+                  ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                  : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              <span>পরীক্ষা / টার্ম ভিত্তিক ক্লাস চার্ট (Term Chart)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('syllabus')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                viewMode === 'syllabus'
+                  ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                  : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>সাধারণ অধ্যায়ভিত্তিক তালিকা</span>
+            </button>
+          </div>
+
+          {onSelectCalendarYear && (
+            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex items-center gap-1.5">
+              <span className="text-[11px] font-bold text-stone-500 dark:text-slate-400 px-2 whitespace-nowrap">
+                ক্যালেন্ডার সেশন:
+              </span>
+              {SUPPORTED_CALENDAR_YEARS.map(yearOpt => (
+                <button
+                  key={yearOpt}
+                  type="button"
+                  onClick={() => onSelectCalendarYear(yearOpt)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    academicYear === yearOpt
+                      ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                      : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  {yearOpt} Calendar
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {viewMode === 'syllabus' ? (
           <AnnualLessonPlanModule
             classes={classes}
             subjects={subjects}
-            settings={settings}
+            settings={{ ...settings, academicYear }}
             lessonPlans={lessonPlans}
             actorUid={actorUid}
             actorName={actorName}
@@ -1314,6 +1381,21 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
             onDeleteLessonPlan={onDeleteLessonPlan}
             onBulkImportLessonPlans={onBulkImportLessonPlans}
           />
+        ) : viewMode === 'term_chart' ? (
+          <TermClassChartView
+            classes={classes}
+            subjects={subjects}
+            entries={entries}
+            settings={{ ...settings, academicYear }}
+            selectedClassId={selectedClassId}
+            setSelectedClassId={setSelectedClassId}
+            annualPlans={annualPlans}
+            offDates={offDates}
+            calendarOverrides={calendarOverrides}
+            onOpenAcademicCalendar={onOpenAcademicCalendar}
+            selectedCalendarYear={academicYear}
+            onSelectCalendarYear={onSelectCalendarYear}
+          />
         ) : (
           <>
             {/* Top Workspace Header & Class Selector */}
@@ -1322,7 +1404,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                 <div>
                   <h1 className="text-base sm:text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
                     <BookOpen className="w-5 h-5 text-[#145343] dark:text-emerald-400 shrink-0" />
-                    <span>শ্রেণি অনুযায়ী রুটিনের বিষয়, ক্লাস সংখ্যা ও পাঠ পরিকল্পনা</span>
+                    <span>Annual Lesson Plan · শ্রেণি অনুযায়ী বিষয় ও পাঠ পরিকল্পনা</span>
                   </h1>
                   <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
                     সেশন {academicYear} · ক্লাস রুটিন থেকে প্রতিটি শ্রেণির বিষয়গুলো স্বয়ংক্রিয়ভাবে লোড হয়েছে। প্রতিটি বিষয়ের পাশে Word, PDF বা Excel প্ল্যান আপলোড করলে সংখ্যা অনুযায়ী প্রতিটি ক্লাসের ঘরে টপিক বসে যাবে।
@@ -1632,7 +1714,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                                 )}
 
                                 {!readOnly && (
-                                  <div className="hidden sm:flex items-center gap-0.5">
+                                  <div className="flex items-center gap-0.5">
                                     <button
                                       type="button"
                                       disabled={isSavingPlan || row.progress.completed <= 0}
@@ -1839,6 +1921,11 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
                           <div>
                             <label className="block text-[11px] font-semibold text-stone-600 dark:text-slate-400 mb-1">
                               ক্লাস হয়েছে (Completed)
+                              {activeRow.progress.completedSource === 'calendar' && (
+                                <span className="ml-1 text-[10px] font-bold text-[#145343] dark:text-emerald-400">
+                                  · ক্যালেন্ডার অনুযায়ী
+                                </span>
+                              )}
                             </label>
                             {readOnly ? (
                               <div className="px-3 py-2 text-sm font-mono font-bold tabular-nums bg-[#eef5f2] dark:bg-emerald-950/40 rounded-lg border border-[#bfd5cc] dark:border-emerald-800 text-[#145343] dark:text-emerald-300">
@@ -1872,17 +1959,31 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
 
                         {!readOnly && (
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              disabled={isSavingPlan}
-                              onClick={() => void handleSyncCompletedFromTopics()}
-                              className="px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 rounded-lg flex items-center gap-1.5"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
-                              <span>
-                                টপিক চেকলিস্ট ({activeRow.progress.completedTopicCount}) থেকে সিঙ্ক
-                              </span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isSavingPlan}
+                                onClick={() => void handleSyncCompletedFromCalendar()}
+                                className="px-2.5 py-1.5 text-[11px] font-semibold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/50 hover:bg-[#dfece6] dark:hover:bg-emerald-900/50 border border-[#bfd5cc] dark:border-emerald-800 rounded-lg flex items-center gap-1.5"
+                              >
+                                <CalendarDays className="w-3.5 h-3.5" />
+                                <span>
+                                  ক্যালেন্ডার অনুযায়ী আজ পর্যন্ত ({activeRow.elapsedByToday}) সিঙ্ক
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isSavingPlan}
+                                onClick={() => void handleSyncCompletedFromTopics()}
+                                className="px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 rounded-lg flex items-center gap-1.5"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
+                                <span>
+                                  টপিক চেকলিস্ট ({activeRow.progress.completedTopicCount}) থেকে সিঙ্ক
+                                </span>
+                              </button>
+                            </div>
 
                             <button
                               type="button"

@@ -146,7 +146,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
               <span className="absolute top-0 w-7 h-0.5 rounded-full bg-[#145343] dark:bg-emerald-400" />
             )}
             <Radio className="w-[19px] h-[19px]" />
-            <span className="text-[10px] leading-none tracking-tight">লাইভ</span>
+            <span className="text-[10px] leading-none tracking-tight truncate max-w-full px-0.5" title="Smart Live Dashboard">Smart Live</span>
           </button>
 
           <button
@@ -401,7 +401,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                     }`}
                   >
                     <ClipboardList className="w-4 h-4 shrink-0" />
-                    <span className="truncate">বার্ষিক সিলেবাস ও প্ল্যান</span>
+                    <span className="truncate">Annual Lesson Plan</span>
                   </button>
 
                   <button

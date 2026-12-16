@@ -6,11 +6,13 @@ import {
   SchoolClass,
   TimetableEntry,
 } from '../types';
+import { resolveEffectiveCalendarDay } from '../data/academicCalendar2026';
 import {
-  ACADEMIC_CALENDAR_2026_DAYS,
-  ACADEMIC_CALENDAR_2026_MAP,
-  resolveEffectiveCalendarDay,
-} from '../data/academicCalendar2026';
+  getCalendarDaysForYear,
+  getCalendarSeedForDate,
+  hasBuiltInCalendarForYear,
+  resolveCalendarYearKey,
+} from '../data/academicCalendarRegistry';
 import { isPlayOrNursery } from './parallelSubjects';
 
 export const DEFAULT_ACADEMIC_WEEKS = 40;
@@ -213,9 +215,19 @@ export function suggestAnnualClassTotal(
   return Math.max(1, Math.min(MAX_ANNUAL_CLASSES, Math.round(weekly * safeWeeks)));
 }
 
+export function getLocalTodayIsoDate(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function computeAnnualProgress(
   plan: Pick<AnnualSubjectPlan, 'totalClassesPlanned' | 'completedClasses' | 'topics'> | undefined,
-  suggestedTotal: number
+  suggestedTotal: number,
+  options?: {
+    elapsedSuggested?: number;
+  }
 ): {
   total: number;
   completed: number;
@@ -223,6 +235,7 @@ export function computeAnnualProgress(
   percent: number;
   topicCount: number;
   completedTopicCount: number;
+  completedSource: 'manual' | 'topics' | 'calendar';
 } {
   const total = Math.max(
     1,
@@ -230,7 +243,24 @@ export function computeAnnualProgress(
   );
   const topics = plan?.topics || [];
   const completedTopicCount = topics.filter(t => t.isCompleted).length;
-  const rawCompleted = plan ? plan.completedClasses : 0;
+  const manualCompleted = plan ? Math.max(0, Math.round(Number(plan.completedClasses) || 0)) : 0;
+  const elapsedSuggested = Math.max(0, Math.round(options?.elapsedSuggested || 0));
+
+  let rawCompleted = 0;
+  let completedSource: 'manual' | 'topics' | 'calendar' = 'manual';
+
+  if (manualCompleted > 0) {
+    rawCompleted = manualCompleted;
+    completedSource = 'manual';
+  } else if (elapsedSuggested > 0) {
+    rawCompleted = Math.max(elapsedSuggested, completedTopicCount);
+    completedSource =
+      completedTopicCount > elapsedSuggested ? 'topics' : 'calendar';
+  } else if (completedTopicCount > 0) {
+    rawCompleted = completedTopicCount;
+    completedSource = 'topics';
+  }
+
   const completed = Math.max(0, Math.min(total, Math.round(rawCompleted)));
   const remaining = Math.max(0, total - completed);
   const percent = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
@@ -242,6 +272,7 @@ export function computeAnnualProgress(
     percent,
     topicCount: topics.length,
     completedTopicCount,
+    completedSource,
   };
 }
 
@@ -379,7 +410,7 @@ export function isActiveAcademicClassDate(params: {
   const { dateKey, offDateSet, calendarOverrides, workingDays } = params;
   if (offDateSet.has(dateKey)) return false;
 
-  const seed = ACADEMIC_CALENDAR_2026_MAP[dateKey];
+  const seed = getCalendarSeedForDate(dateKey);
   if (seed) {
     const effective = resolveEffectiveCalendarDay(seed, calendarOverrides?.[dateKey]);
     return effective.primary.color === 'blue' || effective.secondary?.color === 'blue';
@@ -398,20 +429,22 @@ export function getCalendarActiveClassStats(params: {
   calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
   workingDays?: DayOfWeek[];
 }): CalendarActiveClassStats {
-  const academicYear = params.academicYear || '2026';
+  const academicYear = params.academicYear || '2027';
   const offDateSet = new Set(params.offDates || []);
+  const yearKey = resolveCalendarYearKey(academicYear);
   const yearMatch = academicYear.trim().match(/^(\d{4})/);
-  const yearNum = yearMatch ? Number(yearMatch[1]) : 2026;
+  const yearNum = academicYear.trim() === '2026-2027' ? 2027 : yearMatch ? Number(yearMatch[1]) : Number(yearKey);
   const weekdayCounts = createEmptyWeekdayCounts();
   const activeDateKeys: string[] = [];
   const activeDateSet = new Set<string>();
 
-  if (yearNum === 2026) {
+  if (hasBuiltInCalendarForYear(yearNum)) {
+    const yearDays = getCalendarDaysForYear(String(yearNum));
     let totalExamOnlyDays = 0;
     let totalEventOnlyDays = 0;
     let totalOffDays = 0;
 
-    for (const seed of ACADEMIC_CALENDAR_2026_DAYS) {
+    for (const seed of yearDays) {
       if (offDateSet.has(seed.dateKey)) {
         totalOffDays++;
         continue;
@@ -435,7 +468,7 @@ export function getCalendarActiveClassStats(params: {
     return {
       academicYear,
       hasCalendarSchedule: true,
-      totalCalendarDays: ACADEMIC_CALENDAR_2026_DAYS.length,
+      totalCalendarDays: yearDays.length,
       totalOffDays,
       totalActiveClassDays: activeDateKeys.length,
       totalExamOnlyDays,
@@ -527,6 +560,7 @@ export function getRoutinePeriodsByDayForClassSubject(params: {
 
 export interface YearlySubjectClassCountResult {
   yearlyTotal: number;
+  elapsedByToday: number;
   weeklyPeriods: number;
   primarySectionId?: string;
   periodsByDay: Record<DayOfWeek, number>;
@@ -546,6 +580,7 @@ export function computeYearlyClassCountForClassSubject(params: {
   calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
   academicWeeks?: number;
   calendarStats?: CalendarActiveClassStats;
+  referenceDate?: string;
 }): YearlySubjectClassCountResult {
   const {
     cls,
@@ -558,6 +593,7 @@ export function computeYearlyClassCountForClassSubject(params: {
     academicWeeks = DEFAULT_ACADEMIC_WEEKS,
   } = params;
 
+  const todayIso = params.referenceDate || getLocalTodayIsoDate();
   const calendarStats =
     params.calendarStats ||
     getCalendarActiveClassStats({
@@ -571,6 +607,7 @@ export function computeYearlyClassCountForClassSubject(params: {
     const empty = createEmptyWeekdayCounts();
     return {
       yearlyTotal: 0,
+      elapsedByToday: 0,
       weeklyPeriods: 0,
       periodsByDay: empty,
       activeDays: workingDays,
@@ -600,8 +637,19 @@ export function computeYearlyClassCountForClassSubject(params: {
         yearlyTotal += pCount * (calendarStats.weekdayCounts[day] || 0);
       }
     }
+    const clampedTotal = Math.max(0, Math.min(MAX_ANNUAL_CLASSES, yearlyTotal));
+
+    let rawElapsed = 0;
+    for (const dateKey of calendarStats.activeDateKeys) {
+      if (dateKey > todayIso) continue;
+      const dayEnum = getDayEnumFromIsoDate(dateKey);
+      rawElapsed += periodsByDay[dayEnum] || 0;
+    }
+    const elapsedByToday = Math.max(0, Math.min(clampedTotal, rawElapsed));
+
     return {
-      yearlyTotal: Math.max(0, Math.min(MAX_ANNUAL_CLASSES, yearlyTotal)),
+      yearlyTotal: clampedTotal,
+      elapsedByToday,
       weeklyPeriods,
       primarySectionId,
       periodsByDay,
@@ -620,9 +668,22 @@ export function computeYearlyClassCountForClassSubject(params: {
           (weeklyPeriods / Math.max(1, workingDays.length)) * calendarStats.totalActiveClassDays
         )
       : weeklyPeriods * Math.max(1, Math.min(52, Math.round(academicWeeks)));
+  const clampedEstimated = Math.max(0, Math.min(MAX_ANNUAL_CLASSES, estimated));
+  const elapsedActiveDays = calendarStats.activeDateKeys.filter(d => d <= todayIso).length;
+  const elapsedByToday =
+    calendarStats.totalActiveClassDays > 0
+      ? Math.max(
+          0,
+          Math.min(
+            clampedEstimated,
+            Math.round((clampedEstimated * elapsedActiveDays) / calendarStats.totalActiveClassDays)
+          )
+        )
+      : 0;
 
   return {
-    yearlyTotal: Math.max(0, Math.min(MAX_ANNUAL_CLASSES, estimated)),
+    yearlyTotal: clampedEstimated,
+    elapsedByToday,
     weeklyPeriods,
     primarySectionId,
     periodsByDay,
@@ -1166,3 +1227,342 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   }
   return bytes;
 }
+
+export type ExamTermId =
+  | 'first_monthly'
+  | 'second_monthly'
+  | 'half_yearly'
+  | 'third_monthly'
+  | 'fourth_monthly'
+  | 'final_exam';
+
+export interface ExamTermWindow {
+  id: ExamTermId;
+  labelEn: string;
+  labelBn: string;
+  shortLabel: string;
+  startDate: string; // YYYY-MM-DD (inclusive class start)
+  endDate: string;   // YYYY-MM-DD (inclusive class end before exam)
+  examPeriodLabel: string;
+  colorClass: string;
+  barHex: string;
+}
+
+export interface TermActiveCalendarStats {
+  termId: ExamTermId;
+  activeClassDays: number;
+  weekdayCounts: Record<DayOfWeek, number>;
+}
+
+export interface SubjectTermClassCounts {
+  subjectId: string;
+  weeklyPeriods: number;
+  activeDays: DayOfWeek[];
+  hasExplicitRoutineEntries: boolean;
+  byTerm: Record<ExamTermId, number>;
+  halfYearlyCumulative: number; // 1st Monthly + 2nd Monthly + Half Yearly window
+  postHalfYearlyTotal: number;  // 3rd Monthly + 4th Monthly + Final Exam window
+  yearlyTotal: number;          // Sum of all 6 terms
+}
+
+export function buildDefaultExamTermWindows(academicYear: string = '2027'): ExamTermWindow[] {
+  const yearKey = resolveCalendarYearKey(academicYear);
+  const y = Number(yearKey);
+
+  if (y === 2027) {
+    return [
+      {
+        id: 'first_monthly',
+        labelEn: '1st Monthly',
+        labelBn: '১ম মাসিক পরীক্ষা',
+        shortLabel: '1st Monthly',
+        startDate: '2027-01-03',
+        endDate: '2027-02-21',
+        examPeriodLabel: '22 Feb – 25 Feb',
+        colorClass: 'bg-emerald-600',
+        barHex: '#059669',
+      },
+      {
+        id: 'second_monthly',
+        labelEn: '2nd Monthly',
+        labelBn: '২য় মাসিক পরীক্ষা',
+        shortLabel: '2nd Monthly',
+        startDate: '2027-02-26',
+        endDate: '2027-04-21',
+        examPeriodLabel: '22 Apr – 26 Apr',
+        colorClass: 'bg-sky-600',
+        barHex: '#0284c7',
+      },
+      {
+        id: 'half_yearly',
+        labelEn: 'Half Yearly',
+        labelBn: 'অর্ধবার্ষিক (Half Yearly)',
+        shortLabel: 'Half Yearly',
+        startDate: '2027-04-27',
+        endDate: '2027-06-14',
+        examPeriodLabel: '15 Jun – 28 Jun',
+        colorClass: 'bg-indigo-600',
+        barHex: '#4f46e5',
+      },
+      {
+        id: 'third_monthly',
+        labelEn: '3rd Monthly',
+        labelBn: '৩য় মাসিক পরীক্ষা',
+        shortLabel: '3rd Monthly',
+        startDate: '2027-06-29',
+        endDate: '2027-07-31',
+        examPeriodLabel: '01 Aug – 04 Aug',
+        colorClass: 'bg-amber-600',
+        barHex: '#d97706',
+      },
+      {
+        id: 'fourth_monthly',
+        labelEn: '4th Monthly',
+        labelBn: '৪র্থ মাসিক পরীক্ষা',
+        shortLabel: '4th Monthly',
+        startDate: '2027-08-05',
+        endDate: '2027-10-06',
+        examPeriodLabel: '07 Oct – 11 Oct',
+        colorClass: 'bg-violet-600',
+        barHex: '#7c3aed',
+      },
+      {
+        id: 'final_exam',
+        labelEn: 'Final Exam',
+        labelBn: 'বার্ষিক / ফাইনাল',
+        shortLabel: 'Final Exam',
+        startDate: '2027-10-12',
+        endDate: '2027-11-30',
+        examPeriodLabel: '01 Dec – 15 Dec',
+        colorClass: 'bg-rose-600',
+        barHex: '#e11d48',
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'first_monthly',
+      labelEn: '1st Monthly',
+      labelBn: '১ম মাসিক পরীক্ষা',
+      shortLabel: '1st Monthly',
+      startDate: `${y}-01-03`,
+      endDate: `${y}-02-21`,
+      examPeriodLabel: '22 Feb – 04 Mar',
+      colorClass: 'bg-emerald-600',
+      barHex: '#059669',
+    },
+    {
+      id: 'second_monthly',
+      labelEn: '2nd Monthly',
+      labelBn: '২য় মাসিক পরীক্ষা',
+      shortLabel: '2nd Monthly',
+      startDate: `${y}-03-05`,
+      endDate: `${y}-05-15`,
+      examPeriodLabel: '16 May – 21 May',
+      colorClass: 'bg-sky-600',
+      barHex: '#0284c7',
+    },
+    {
+      id: 'half_yearly',
+      labelEn: 'Half Yearly',
+      labelBn: 'অর্ধবার্ষিক (Half Yearly)',
+      shortLabel: 'Half Yearly',
+      startDate: `${y}-05-22`,
+      endDate: `${y}-06-23`,
+      examPeriodLabel: '24 Jun – 07 Jul',
+      colorClass: 'bg-indigo-600',
+      barHex: '#4f46e5',
+    },
+    {
+      id: 'third_monthly',
+      labelEn: '3rd Monthly',
+      labelBn: '৩য় মাসিক পরীক্ষা',
+      shortLabel: '3rd Monthly',
+      startDate: `${y}-07-08`,
+      endDate: `${y}-08-23`,
+      examPeriodLabel: '24 Aug – 07 Sep',
+      colorClass: 'bg-amber-600',
+      barHex: '#d97706',
+    },
+    {
+      id: 'fourth_monthly',
+      labelEn: '4th Monthly',
+      labelBn: '৪র্থ মাসিক পরীক্ষা',
+      shortLabel: '4th Monthly',
+      startDate: `${y}-09-08`,
+      endDate: `${y}-10-05`,
+      examPeriodLabel: '06 Oct – 15 Oct',
+      colorClass: 'bg-violet-600',
+      barHex: '#7c3aed',
+    },
+    {
+      id: 'final_exam',
+      labelEn: 'Final Exam',
+      labelBn: 'বার্ষিক / ফাইনাল',
+      shortLabel: 'Final Exam',
+      startDate: `${y}-10-16`,
+      endDate: `${y}-11-28`,
+      examPeriodLabel: '29 Nov – 12 Dec',
+      colorClass: 'bg-rose-600',
+      barHex: '#e11d48',
+    },
+  ];
+}
+
+export function computeTermActiveCalendarStats(params: {
+  terms: ExamTermWindow[];
+  academicYear?: string;
+  offDates?: Iterable<string>;
+  calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
+  workingDays?: DayOfWeek[];
+  includeSplitExamClassDays?: boolean;
+}): Record<ExamTermId, TermActiveCalendarStats> {
+  const {
+    terms,
+    academicYear = '2027',
+    offDates,
+    calendarOverrides,
+    workingDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'],
+    includeSplitExamClassDays = true,
+  } = params;
+
+  const offDateSet = new Set(offDates || []);
+  const yearNum = Number(resolveCalendarYearKey(academicYear));
+
+  const result = {} as Record<ExamTermId, TermActiveCalendarStats>;
+
+  for (const term of terms) {
+    const weekdayCounts = createEmptyWeekdayCounts();
+    let activeClassDays = 0;
+
+    if (term.startDate && term.endDate && term.startDate <= term.endDate) {
+      const [sy, sm, sd] = term.startDate.split('-').map(Number);
+      const [ey, em, ed] = term.endDate.split('-').map(Number);
+      const cursor = new Date(Date.UTC(sy || yearNum, (sm || 1) - 1, sd || 1));
+      const endUtc = new Date(Date.UTC(ey || yearNum, (em || 12) - 1, ed || 31));
+
+      let guard = 0;
+      while (cursor <= endUtc && guard < 400) {
+        guard++;
+        const dateKey = cursor.toISOString().slice(0, 10);
+        const dayEnum = JS_DAY_TO_ENUM[cursor.getUTCDay()];
+
+        if (!offDateSet.has(dateKey)) {
+          const seed = getCalendarSeedForDate(dateKey);
+          let isActive = false;
+
+          if (seed) {
+            const eff = resolveEffectiveCalendarDay(seed, calendarOverrides?.[dateKey]);
+            const hasBlue = eff.primary.color === 'blue' || eff.secondary?.color === 'blue';
+            const hasOlive = eff.primary.color === 'olive' || eff.secondary?.color === 'olive';
+            isActive = includeSplitExamClassDays ? hasBlue : hasBlue && !hasOlive;
+          } else {
+            isActive = workingDays.includes(dayEnum);
+          }
+
+          if (isActive) {
+            activeClassDays++;
+            weekdayCounts[dayEnum] = (weekdayCounts[dayEnum] || 0) + 1;
+          }
+        }
+
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+    }
+
+    result[term.id] = {
+      termId: term.id,
+      activeClassDays,
+      weekdayCounts,
+    };
+  }
+
+  return result;
+}
+
+export function computeSubjectTermClassCounts(params: {
+  cls: SchoolClass | undefined;
+  subjectId: string;
+  entries: TimetableEntry[];
+  workingDays: DayOfWeek[];
+  terms: ExamTermWindow[];
+  termCalendarStats: Record<ExamTermId, TermActiveCalendarStats>;
+}): SubjectTermClassCounts {
+  const { cls, subjectId, entries, workingDays, terms, termCalendarStats } = params;
+
+  const emptyByTerm: Record<ExamTermId, number> = {
+    first_monthly: 0,
+    second_monthly: 0,
+    half_yearly: 0,
+    third_monthly: 0,
+    fourth_monthly: 0,
+    final_exam: 0,
+  };
+
+  if (!cls) {
+    return {
+      subjectId,
+      weeklyPeriods: 0,
+      activeDays: workingDays,
+      hasExplicitRoutineEntries: false,
+      byTerm: emptyByTerm,
+      halfYearlyCumulative: 0,
+      postHalfYearlyTotal: 0,
+      yearlyTotal: 0,
+    };
+  }
+
+  const { periodsByDay, hasExplicitRoutineEntries } = getRoutinePeriodsByDayForClassSubject({
+    entries,
+    classId: cls.id,
+    subjectId,
+    cls,
+  });
+
+  const activeDays = ALL_WEEKDAYS_ORDER.filter(d => periodsByDay[d] > 0);
+  const weeklyPeriods = hasExplicitRoutineEntries
+    ? ALL_WEEKDAYS_ORDER.reduce((sum, d) => sum + (periodsByDay[d] || 0), 0)
+    : getWeeklyPeriodsForClassSubject(cls, subjectId, entries);
+
+  const byTerm: Record<ExamTermId, number> = { ...emptyByTerm };
+
+  for (const term of terms) {
+    const stats = termCalendarStats[term.id];
+    if (!stats) continue;
+
+    if (hasExplicitRoutineEntries) {
+      let count = 0;
+      for (const day of ALL_WEEKDAYS_ORDER) {
+        const pCount = periodsByDay[day] || 0;
+        if (pCount > 0) {
+          count += pCount * (stats.weekdayCounts[day] || 0);
+        }
+      }
+      byTerm[term.id] = count;
+    } else {
+      byTerm[term.id] =
+        stats.activeClassDays > 0
+          ? Math.round((weeklyPeriods / Math.max(1, workingDays.length)) * stats.activeClassDays)
+          : 0;
+    }
+  }
+
+  const halfYearlyCumulative =
+    byTerm.first_monthly + byTerm.second_monthly + byTerm.half_yearly;
+  const postHalfYearlyTotal =
+    byTerm.third_monthly + byTerm.fourth_monthly + byTerm.final_exam;
+  const yearlyTotal = halfYearlyCumulative + postHalfYearlyTotal;
+
+  return {
+    subjectId,
+    weeklyPeriods,
+    activeDays: activeDays.length > 0 ? activeDays : workingDays,
+    hasExplicitRoutineEntries,
+    byTerm,
+    halfYearlyCumulative,
+    postHalfYearlyTotal,
+    yearlyTotal,
+  };
+}
+

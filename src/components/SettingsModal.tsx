@@ -1,10 +1,45 @@
-import React, { useEffect, useState } from 'react';
-import { DayOfWeek, PeriodTiming, RoutineSnapshot, SchoolSettings, Subject, Teacher } from '../types';
-import { X, Settings as SettingsIcon, RotateCcw, Download, Upload, Lock, Plus, Trash2, Coffee, SlidersHorizontal, History, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DayOfWeek,
+  PeriodTiming,
+  RoutineSnapshot,
+  SchoolSettings,
+  Subject,
+  Teacher,
+  WhatsAppMessageTemplates,
+  WhatsAppTemplateKey,
+} from '../types';
+import {
+  X,
+  Settings as SettingsIcon,
+  RotateCcw,
+  Download,
+  Upload,
+  Lock,
+  Plus,
+  Trash2,
+  Coffee,
+  SlidersHorizontal,
+  History,
+  ShieldCheck,
+  MessageCircle,
+  Eye,
+  Edit3,
+  Maximize2,
+} from 'lucide-react';
 import { AppState, deleteRoutineSnapshot, exportBackupJSON, importBackupJSON, loadRoutineSnapshots, saveRoutineSnapshot } from '../services/storage';
 import { isHinduReligionTeacher } from '../services/parallelSubjects';
 import { DEFAULT_DAILY_MAX_PERIODS, DEFAULT_MAX_WORKING_DAYS } from '../services/workloadService';
 import { useViewMode } from '../context/ViewModeContext';
+import {
+  buildTemplatePreviewVariables,
+  cleanWhatsAppTemplatesMap,
+  DEFAULT_WHATSAPP_TEMPLATES,
+  WHATSAPP_TEMPLATE_META,
+  isCustomTemplateActive,
+  renderWhatsAppTemplate,
+} from '../utils/whatsappShare';
+import { WhatsAppTemplateModal } from './WhatsAppTemplateModal';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -58,6 +93,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [defaultMaxWorkingDays, setDefaultMaxWorkingDays] = useState<number>(
     settings.defaultMaxWorkingDays || DEFAULT_MAX_WORKING_DAYS
   );
+  const [whatsappTemplates, setWhatsappTemplates] = useState<WhatsAppMessageTemplates>(
+    settings.whatsappTemplates || {}
+  );
+  const [activeTemplateKey, setActiveTemplateKey] = useState<WhatsAppTemplateKey>(
+    'substitutionTeachersGroup'
+  );
+  const [showTemplatePreview, setShowTemplatePreview] = useState<boolean>(false);
+  const [isTemplateStudioOpen, setIsTemplateStudioOpen] = useState<boolean>(false);
+  const templateTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [snapshots, setSnapshots] = useState<RoutineSnapshot[]>([]);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [confirmApplyGlobal, setConfirmApplyGlobal] = useState(false);
@@ -80,6 +124,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setCombinedSlots(settings.religionSchedule?.combinedSlots || []);
       setDefaultMaxDailyPeriods(settings.defaultMaxDailyPeriods || DEFAULT_DAILY_MAX_PERIODS);
       setDefaultMaxWorkingDays(settings.defaultMaxWorkingDays || DEFAULT_MAX_WORKING_DAYS);
+      setWhatsappTemplates(settings.whatsappTemplates || {});
+      setShowTemplatePreview(false);
+      setIsTemplateStudioOpen(false);
       setSnapshots(loadRoutineSnapshots());
       setConfirmRestoreId(null);
       setConfirmApplyGlobal(false);
@@ -180,11 +227,103 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const hinduTeachers = teachers.filter(t => !t.isBlockTeacher && isHinduReligionTeacher(t, subjects));
 
+  const activeTemplateMeta = useMemo(
+    () =>
+      WHATSAPP_TEMPLATE_META.find(m => m.key === activeTemplateKey) || WHATSAPP_TEMPLATE_META[0],
+    [activeTemplateKey]
+  );
+
+  const activeTemplateValue =
+    whatsappTemplates[activeTemplateKey] !== undefined
+      ? whatsappTemplates[activeTemplateKey]!
+      : DEFAULT_WHATSAPP_TEMPLATES[activeTemplateKey];
+
+  const isActiveTemplateCustomized = isCustomTemplateActive(activeTemplateKey, whatsappTemplates);
+
+  const customTemplatesCount = useMemo(
+    () =>
+      WHATSAPP_TEMPLATE_META.filter(m => isCustomTemplateActive(m.key, whatsappTemplates)).length,
+    [whatsappTemplates]
+  );
+
+  const activeTemplatePreviewText = useMemo(() => {
+    const sampleVars = buildTemplatePreviewVariables(activeTemplateKey, {
+      schoolName: schoolName.trim() || 'My School',
+      principalName: principalName.trim() || 'অধ্যক্ষ',
+      substituteTeacherName: teachers[0]?.name || 'কামরুল হাসান',
+      substituteTeacherInitials: teachers[0]?.initials || 'KH',
+      substituteTeacherDesignation: teachers[0]?.designation || 'Assistant Teacher',
+      absentTeacherName: teachers[1]?.name || 'রহিম উদ্দিন',
+      className: 'Class VIII',
+      sectionName: 'A',
+      periodLabel: '2nd Period',
+      periodTime: '10:15 AM - 11:00 AM',
+      subjectName: 'Mathematics',
+      room: '204',
+      examTitle: 'বার্ষিক পরীক্ষা / মডেল টেস্ট',
+      targetClasses: 'Class VI – X',
+      examTime: '10:00 AM – 01:00 PM',
+      reportingTime: '09:30 AM',
+      extraNotes: 'প্রবেশপত্র ও পূর্ণ ইউনিফর্ম সাথে আনতে হবে।',
+      includeDashboardLink: true,
+    });
+    const sourceText =
+      activeTemplateValue.trim().length > 0
+        ? activeTemplateValue
+        : DEFAULT_WHATSAPP_TEMPLATES[activeTemplateKey];
+    return renderWhatsAppTemplate(sourceText, sampleVars);
+  }, [activeTemplateKey, activeTemplateValue, schoolName, principalName, teachers]);
+
+  const handleTemplateChange = (nextValue: string) => {
+    setWhatsappTemplates(prev => ({
+      ...prev,
+      [activeTemplateKey]: nextValue,
+    }));
+  };
+
+  const handleResetActiveTemplate = () => {
+    setWhatsappTemplates(prev => {
+      const next = { ...prev };
+      delete next[activeTemplateKey];
+      return next;
+    });
+  };
+
+  const handleResetAllTemplates = () => {
+    setWhatsappTemplates({});
+  };
+
+  const handleInsertPlaceholder = (token: string) => {
+    if (showTemplatePreview) {
+      setShowTemplatePreview(false);
+    }
+    const el = templateTextareaRef.current;
+    const current = activeTemplateValue;
+    if (el && !showTemplatePreview) {
+      const start = el.selectionStart ?? current.length;
+      const end = el.selectionEnd ?? current.length;
+      const updated = current.slice(0, start) + token + current.slice(end);
+      handleTemplateChange(updated);
+      window.requestAnimationFrame(() => {
+        if (templateTextareaRef.current) {
+          templateTextareaRef.current.focus();
+          const cursorPos = start + token.length;
+          templateTextareaRef.current.setSelectionRange(cursorPos, cursorPos);
+        }
+      });
+    } else {
+      const spacer = current.endsWith('\n') || current.length === 0 ? '' : ' ';
+      handleTemplateChange(`${current}${spacer}${token}`);
+    }
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedTemplates = cleanWhatsAppTemplatesMap(whatsappTemplates);
+
     onUpdateSettings({
       schoolName: schoolName.trim() || 'My School',
-      academicYear: academicYear.trim() || '2026-2027',
+      academicYear: academicYear.trim() || '2027',
       schoolAddress: schoolAddress.trim(),
       principalName: principalName.trim(),
       schoolEiin: schoolEiin.trim(),
@@ -199,6 +338,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         combinedHinduTeacherId: combinedHinduTeacherId || undefined,
         combinedSlots,
       },
+      ...(Object.keys(cleanedTemplates).length > 0 ? { whatsappTemplates: cleanedTemplates } : {}),
     });
     onClose();
   };
@@ -336,9 +476,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Academic Year
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Academic Year
+                  </label>
+                  <div className="inline-flex items-center gap-1">
+                    {(['2026', '2027'] as const).map(yr => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setAcademicYear(yr)}
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded border transition-colors cursor-pointer ${
+                          academicYear.trim() === yr
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <input
                   type="text"
                   value={academicYear}
@@ -836,6 +994,195 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
+          {/* WhatsApp Notice Templates Customization */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp Notice Templates (বার্তা টেমপ্লেট সেটিংস)</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  শিক্ষক ও অভিভাবকদের জন্য দৈনিক প্রক্সি (বদলি) এবং পরীক্ষার নোটিশের WhatsApp টেমপ্লেট কাস্টমাইজ করুন।
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] shrink-0 flex-wrap">
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {customTemplatesCount > 0
+                    ? `${customTemplatesCount}/${WHATSAPP_TEMPLATE_META.length} কাস্টম`
+                    : 'সকল ডিফল্ট'}
+                </span>
+                {customTemplatesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetAllTemplates}
+                    className="text-rose-600 dark:text-rose-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    সব ডিফল্ট রিসেট
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsTemplateStudioOpen(true)}
+                  className="min-h-[34px] px-2.5 py-1 text-[11px] font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/50 hover:bg-[#dfece7] rounded-lg border border-[#bfd5cc] dark:border-emerald-800 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>প্রিভিউ স্টুডিও খুলুন</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Template Selector Tabs */}
+            <div className="flex flex-wrap gap-1.5">
+              {WHATSAPP_TEMPLATE_META.map(meta => {
+                const isSelected = meta.key === activeTemplateKey;
+                const isModified = isCustomTemplateActive(meta.key, whatsappTemplates);
+                const shortLabels: Record<WhatsAppTemplateKey, string> = {
+                  substitutionTeachersGroup: 'প্রক্সি (শিক্ষক গ্রুপ)',
+                  substitutionTeacherIndividual: 'প্রক্সি (একক শিক্ষক)',
+                  substitutionGuardians: 'প্রক্সি (অভিভাবক)',
+                  examTeachers: 'পরীক্ষা (শিক্ষক)',
+                  examGuardians: 'পরীক্ষা (অভিভাবক)',
+                };
+                return (
+                  <button
+                    key={meta.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveTemplateKey(meta.key);
+                      setShowTemplatePreview(false);
+                    }}
+                    className={`min-h-[36px] px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#145343] text-white border-[#145343] dark:bg-emerald-700 dark:border-emerald-700'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                    }`}
+                  >
+                    <span>{shortLabels[meta.key]}</span>
+                    {isModified && (
+                      <span
+                        title="Custom template active"
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          isSelected ? 'bg-amber-300' : 'bg-emerald-500'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Template Editor Card */}
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {activeTemplateMeta.title}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {activeTemplateMeta.audienceLabel}
+                    {' · '}
+                    <span
+                      className={
+                        isActiveTemplateCustomized
+                          ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                          : ''
+                      }
+                    >
+                      {isActiveTemplateCustomized ? 'কাস্টমাইজড' : 'সিস্টেম ডিফল্ট'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    {activeTemplateMeta.description}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowTemplatePreview(v => !v)}
+                    className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                      showTemplatePreview
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {showTemplatePreview ? (
+                      <>
+                        <Edit3 className="w-3 h-3" />
+                        <span>এডিট করুন</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3 h-3" />
+                        <span>লাইভ প্রিভিউ</span>
+                      </>
+                    )}
+                  </button>
+
+                  {isActiveTemplateCustomized && (
+                    <button
+                      type="button"
+                      onClick={handleResetActiveTemplate}
+                      className="min-h-[34px] px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 rounded-lg border border-amber-200 dark:border-amber-800 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>ডিফল্ট</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {showTemplatePreview ? (
+                <div className="space-y-1.5">
+                  <pre className="w-full p-3 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-slate-900 text-xs leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap font-sans max-h-60 overflow-y-auto">
+                    {activeTemplatePreviewText}
+                  </pre>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    নমুনা তথ্য ও বর্তমান স্কুল/অধ্যক্ষের নাম ব্যবহার করে প্রিভিউ দেখানো হচ্ছে। খালি বা মুছে ফেলা ঐচ্ছিক ব্লক স্বয়ংক্রিয়ভাবে সমন্বয় হবে।
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <textarea
+                    ref={templateTextareaRef}
+                    rows={8}
+                    value={activeTemplateValue}
+                    onChange={e => handleTemplateChange(e.target.value)}
+                    placeholder={DEFAULT_WHATSAPP_TEMPLATES[activeTemplateKey]}
+                    className="w-full p-2.5 text-xs leading-relaxed bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-600 resize-y"
+                  />
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                      <span>ক্লিক করে ডাইনামিক ভ্যারিয়েবল (Placeholder) যুক্ত করুন:</span>
+                      <span className="font-mono tabular-nums">
+                        {activeTemplateValue.length} chars
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {activeTemplateMeta.placeholders.map(ph => (
+                        <button
+                          key={ph.token}
+                          type="button"
+                          onClick={() => handleInsertPlaceholder(ph.token)}
+                          title={`Insert ${ph.token}`}
+                          className="px-2 py-1 text-[10px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                        >
+                          <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                            {ph.token}
+                          </span>
+                          {' · '}
+                          <span>{ph.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Snapshot Undo / Restore Safety Vault */}
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1012,6 +1359,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </form>
       </div>
+
+      <WhatsAppTemplateModal
+        isOpen={isTemplateStudioOpen}
+        onClose={() => setIsTemplateStudioOpen(false)}
+        settings={settings}
+        teachers={teachers}
+        classes={fullAppState.classes}
+        subjects={subjects}
+        initialTemplateKey={activeTemplateKey}
+        draftTemplates={whatsappTemplates}
+        schoolNameOverride={schoolName}
+        principalNameOverride={principalName}
+        onSaveTemplates={cleaned => {
+          setWhatsappTemplates(cleaned);
+          setStatusMessage({
+            type: 'success',
+            text: 'WhatsApp টেমপ্লেট আপডেট হয়েছে। স্থায়ীভাবে সংরক্ষণ করতে নিচের Save Settings বাটনে ক্লিক করুন।',
+          });
+        }}
+        saveButtonLabel="সেটিংসে প্রয়োগ করুন"
+      />
     </div>
   );
 };

@@ -12,28 +12,30 @@ import {
   Subject,
   Teacher,
   TimetableEntry,
+  WhatsAppMessageTemplates,
 } from '../types';
-import {
-  ACADEMIC_CALENDAR_2026_MAP,
-  resolveEffectiveCalendarDay,
-} from '../data/academicCalendar2026';
+import { resolveEffectiveCalendarDay } from '../data/academicCalendar2026';
+import { getCalendarSeedForDate } from '../data/academicCalendarRegistry';
 import {
   Activity,
   ArrowRight,
   ArrowUpRight,
   BookMarked,
   BookOpen,
-  Calendar,
   CalendarClock,
+  CalendarDays,
+  CalendarOff,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Circle,
+  ClipboardCheck,
   Clock,
   Coffee,
   DoorOpen,
   FileText,
   Home,
+  MessageCircle,
   Pause,
   Play,
   Radio,
@@ -45,9 +47,15 @@ import {
   X,
 } from 'lucide-react';
 import { BENGALI_DAY_NAMES, isSlotDismissed } from '../services/scheduleTiers';
+import { isActiveAcademicClassDate } from '../services/annualPlanUtils';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
 import { useViewMode } from '../context/ViewModeContext';
 import { TeacherQuickRoutineModal } from './TeacherQuickRoutineModal';
+import {
+  WhatsAppAudience,
+  WhatsAppNoticeModal,
+  WhatsAppNoticeMode,
+} from './WhatsAppNoticeModal';
 
 interface LiveDashboardViewProps {
   classes: SchoolClass[];
@@ -64,6 +72,7 @@ interface LiveDashboardViewProps {
   settings: SchoolSettings;
   onSelectClassSection: (classId: string, sectionId: string) => void;
   onSelectTeacher: (teacherId: string) => void;
+  onUpdateWhatsAppTemplates?: (cleanedTemplates: WhatsAppMessageTemplates) => void;
 }
 
 const JS_DAY_TO_ENUM: DayOfWeek[] = [
@@ -165,6 +174,64 @@ function normalizeLookupName(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function resolveEnglishSchoolName(raw?: string): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned) return 'Icon Dreams School and College';
+  // Preserve English school name; if Bengali characters appear, strip them or fall back cleanly
+  if (/[\u0980-\u09FF]/.test(cleaned)) {
+    const asciiOnly = cleaned
+      .replace(/[\u0980-\u09FF]+/g, ' ')
+      .replace(/[()[\]·—–-]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return asciiOnly.length >= 4 ? asciiOnly : 'Icon Dreams School and College';
+  }
+  return cleaned;
+}
+
+function findNextActiveClassDate(params: {
+  fromDate: Date;
+  offDateSet: Set<string>;
+  calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
+  workingDays: DayOfWeek[];
+}): { dateKey: string; dayEnum: DayOfWeek; formattedBn: string; formattedEn: string } | null {
+  const cursor = new Date(
+    params.fromDate.getFullYear(),
+    params.fromDate.getMonth(),
+    params.fromDate.getDate()
+  );
+  for (let offset = 1; offset <= 90; offset++) {
+    cursor.setDate(cursor.getDate() + 1);
+    const key = toLocalDateKey(cursor);
+    if (
+      isActiveAcademicClassDate({
+        dateKey: key,
+        offDateSet: params.offDateSet,
+        calendarOverrides: params.calendarOverrides,
+        workingDays: params.workingDays,
+      })
+    ) {
+      return {
+        dateKey: key,
+        dayEnum: JS_DAY_TO_ENUM[cursor.getDay()],
+        formattedBn: cursor.toLocaleDateString('bn-BD', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        }),
+        formattedEn: cursor.toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+      };
+    }
+  }
+  return null;
+}
+
 interface ResolvedSlotItem {
   entry: TimetableEntry;
   subject?: Subject;
@@ -210,6 +277,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   settings,
   onSelectClassSection,
   onSelectTeacher,
+  onUpdateWhatsAppTemplates,
 }) => {
   const { isMobileView } = useViewMode();
   const [now, setNow] = useState<Date>(() => new Date());
@@ -305,6 +373,15 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   const [manualJumpToken, setManualJumpToken] = useState<number>(0);
   const [spotlightSearchQuery, setSpotlightSearchQuery] = useState<string>('');
   const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
+  const [whatsAppModalConfig, setWhatsAppModalConfig] = useState<{
+    open: boolean;
+    mode: WhatsAppNoticeMode;
+    audience: WhatsAppAudience;
+  }>({
+    open: false,
+    mode: 'exam',
+    audience: 'guardians',
+  });
 
   const [focusTarget, setFocusTarget] = useState<{ classId: string; sectionId: string }>(() => {
     const first = spotlightPlaylist[0];
@@ -405,15 +482,104 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   const todayDateKey = toLocalDateKey(now);
   const offDateSet = useMemo(() => new Set(offDates), [offDates]);
   const isTodayCalendarOffDay = offDateSet.has(todayDateKey);
-  const todayCalendarEventLabel = useMemo(() => {
-    const seed = ACADEMIC_CALENDAR_2026_MAP[todayDateKey];
-    if (!seed) return null;
-    const eff = resolveEffectiveCalendarDay(seed, calendarOverrides?.[todayDateKey]);
-    return eff.secondary?.label || eff.primary.label || null;
-  }, [todayDateKey, calendarOverrides]);
-
   const isTodayWorkingDay = workingDays.includes(currentDayEnum);
-  const isSchoolOpenToday = isTodayWorkingDay && !isTodayCalendarOffDay;
+
+  const todayDayStatus = useMemo(() => {
+    const seed = getCalendarSeedForDate(todayDateKey);
+    const eff = seed ? resolveEffectiveCalendarDay(seed, calendarOverrides?.[todayDateKey]) : null;
+    const rawEventLabel = eff ? eff.secondary?.label || eff.primary.label || null : null;
+
+    if (!isTodayWorkingDay) {
+      return {
+        mode: 'holiday' as const,
+        reasonLabel: rawEventLabel || `${BENGALI_DAY_NAMES[currentDayEnum] || currentDayEnum} · সাপ্তাহিক ছুটি`,
+        secondaryEventNote: null as string | null,
+      };
+    }
+
+    if (eff) {
+      const hasBlue = eff.primary.color === 'blue' || eff.secondary?.color === 'blue';
+      const isOliveExam = eff.primary.color === 'olive' || eff.secondary?.color === 'olive';
+      const isHolidayColor =
+        eff.primary.color === 'red' ||
+        eff.primary.color === 'yellow' ||
+        eff.primary.color === 'green';
+
+      if (isTodayCalendarOffDay) {
+        if (isOliveExam && !isHolidayColor) {
+          return {
+            mode: 'exam_day' as const,
+            reasonLabel: rawEventLabel || 'নির্ধারিত পরীক্ষা চলমান (নিয়মিত ক্লাস বন্ধ)',
+            secondaryEventNote: null as string | null,
+          };
+        }
+        return {
+          mode: 'holiday' as const,
+          reasonLabel: rawEventLabel || 'একাডেমিক ক্যালেন্ডার অনুযায়ী ছুটি (Class Off)',
+          secondaryEventNote: null as string | null,
+        };
+      }
+
+      if (hasBlue) {
+        return {
+          mode: 'regular_class' as const,
+          reasonLabel: null as string | null,
+          secondaryEventNote: eff.secondary?.label || eff.primary.label || null,
+        };
+      }
+
+      if (isOliveExam) {
+        return {
+          mode: 'exam_day' as const,
+          reasonLabel: rawEventLabel || 'নির্ধারিত পরীক্ষা চলমান (নিয়মিত ক্লাস বন্ধ)',
+          secondaryEventNote: null as string | null,
+        };
+      }
+
+      if (isHolidayColor) {
+        return {
+          mode: 'holiday' as const,
+          reasonLabel: rawEventLabel || 'একাডেমিক ক্যালেন্ডার অনুযায়ী ছুটি (Class Off)',
+          secondaryEventNote: null as string | null,
+        };
+      }
+
+      return {
+        mode: 'event_day' as const,
+        reasonLabel: rawEventLabel || 'বিশেষ ক্যাম্পাস কার্যক্রম (নিয়মিত ক্লাস বন্ধ)',
+        secondaryEventNote: null as string | null,
+      };
+    }
+
+    if (isTodayCalendarOffDay) {
+      return {
+        mode: 'holiday' as const,
+        reasonLabel: 'একাডেমিক ক্যালেন্ডার অনুযায়ী ছুটি (Class Off)',
+        secondaryEventNote: null as string | null,
+      };
+    }
+
+    return {
+      mode: 'regular_class' as const,
+      reasonLabel: null as string | null,
+      secondaryEventNote: null as string | null,
+    };
+  }, [todayDateKey, calendarOverrides, isTodayWorkingDay, isTodayCalendarOffDay, currentDayEnum]);
+
+  const isTodayRegularClassDay = todayDayStatus.mode === 'regular_class';
+  const isCalendarClassOff = inspectMode === 'live' && !isTodayRegularClassDay;
+  const isSchoolOpenToday = isTodayRegularClassDay;
+
+  const nextRegularClassInfo = useMemo(() => {
+    if (isTodayRegularClassDay) return null;
+    return findNextActiveClassDate({
+      fromDate: now,
+      offDateSet,
+      calendarOverrides,
+      workingDays,
+    });
+  }, [isTodayRegularClassDay, todayDateKey, offDateSet, calendarOverrides, workingDays]);
+
   const nowSecondsSinceMidnight =
     now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
   const nowMinutesFloat = nowSecondsSinceMidnight / 60;
@@ -490,14 +656,30 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       };
     }
 
-    if (!isTodayWorkingDay || isTodayCalendarOffDay) {
+    if (todayDayStatus.mode === 'exam_day') {
+      return {
+        state: 'exam' as const,
+        progressPercent: 0,
+        countdownFormatted: 'EXAM',
+        subLabel: todayDayStatus.reasonLabel || 'পরীক্ষা দিবস (নিয়মিত ক্লাস বন্ধ)',
+      };
+    }
+
+    if (todayDayStatus.mode === 'holiday') {
       return {
         state: 'holiday' as const,
         progressPercent: 0,
         countdownFormatted: 'OFF',
-        subLabel:
-          todayCalendarEventLabel ||
-          (!isTodayWorkingDay ? 'সাপ্তাহিক ছুটি' : 'একাডেমিক ক্যালেন্ডার ছুটি (Off Day)'),
+        subLabel: todayDayStatus.reasonLabel || 'শ্রেণি কার্যক্রম বন্ধ',
+      };
+    }
+
+    if (todayDayStatus.mode === 'event_day') {
+      return {
+        state: 'event' as const,
+        progressPercent: 0,
+        countdownFormatted: 'EVENT',
+        subLabel: todayDayStatus.reasonLabel || 'বিশেষ কার্যক্রম (নিয়মিত ক্লাস বন্ধ)',
       };
     }
 
@@ -539,9 +721,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     inspectMode,
     activePeriod,
     activeWindow,
-    isTodayWorkingDay,
-    isTodayCalendarOffDay,
-    todayCalendarEventLabel,
+    todayDayStatus,
     liveWindow,
     nextUpcomingWindow,
     nowSecondsSinceMidnight,
@@ -667,6 +847,8 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     const isHolidayOrOff =
       activePeriodIndexValue === null &&
       (telemetryStateKey === 'holiday' ||
+        telemetryStateKey === 'exam' ||
+        telemetryStateKey === 'event' ||
         telemetryStateKey === 'off_hours' ||
         telemetryStateKey === 'upcoming');
     const isBreak = Boolean(
@@ -815,6 +997,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   useEffect(() => {
     if (
       !isAutoRotating ||
+      isCalendarClassOff ||
       filteredSpotlightPlaylist.length <= 1 ||
       modalTeacherId !== null ||
       topicModalTarget !== null
@@ -835,7 +1018,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     }, 5000);
 
     return () => window.clearInterval(rotationTimer);
-  }, [isAutoRotating, filteredSpotlightPlaylist, modalTeacherId, topicModalTarget, manualJumpToken]);
+  }, [isAutoRotating, isCalendarClassOff, filteredSpotlightPlaylist, modalTeacherId, topicModalTarget, manualJumpToken]);
 
   const activePlaylistIndex = useMemo(
     () =>
@@ -1163,6 +1346,11 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
     return null;
   }, [inspectMode, liveWindow, nextUpcomingWindow, nowSecondsSinceMidnight]);
 
+  const englishSchoolName = useMemo(
+    () => resolveEnglishSchoolName(settings.schoolName),
+    [settings.schoolName]
+  );
+
   const ringRadius = 42;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset =
@@ -1172,7 +1360,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
 
   const renderSpotlightSummaryCards = (summary: SpotlightSummary, interactive: boolean) => (
     <div
-      className={`grid gap-4 sm:gap-5 items-stretch ${
+      className={`grid gap-3.5 items-stretch ${
         isMobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'
       }`}
     >
@@ -1180,11 +1368,11 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       <div
         className={`${
           isMobileView ? '' : 'lg:col-span-8'
-        } grid grid-cols-1 sm:grid-cols-12 rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 bg-[#f7f5f0]/70 dark:bg-[#09111c]/75 overflow-hidden`}
+        } grid grid-cols-1 sm:grid-cols-12 rounded-xl border border-stone-200/85 dark:border-emerald-500/15 bg-[#f8f7f3]/80 dark:bg-[#08101b]/75 overflow-hidden`}
       >
         {/* Current Class (Left 4/12) */}
-        <div className="sm:col-span-4 p-4 sm:p-5 flex flex-col justify-between gap-3 border-b sm:border-b-0 sm:border-r border-stone-200/80 dark:border-slate-800/90">
-          <div className="space-y-1.5">
+        <div className="sm:col-span-4 p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 border-b sm:border-b-0 sm:border-r border-stone-200/80 dark:border-slate-800/90">
+          <div className="space-y-1">
             <div className="text-[11px] font-semibold tracking-wide text-stone-500 dark:text-slate-400 flex items-center gap-1.5">
               <DoorOpen className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
               <span>চলমান শ্রেণি</span>
@@ -1225,7 +1413,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
         <div className="sm:col-span-8 flex flex-col divide-y divide-stone-200/80 dark:divide-slate-800/90">
           <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-slate-800/90 flex-1">
             {/* Current Subject */}
-            <div className="p-4 sm:p-5 space-y-2">
+            <div className="p-3.5 sm:p-4 space-y-1.5">
               <div className="text-[11px] font-semibold tracking-wide text-stone-500 dark:text-slate-400 flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
                 <span>চলমান বিষয়</span>
@@ -1271,7 +1459,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
             </div>
 
             {/* Current Teacher */}
-            <div className="p-4 sm:p-5 space-y-2">
+            <div className="p-3.5 sm:p-4 space-y-1.5">
               <div className="text-[11px] font-semibold tracking-wide text-stone-500 dark:text-slate-400 flex items-center gap-1.5">
                 <UserCheck className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
                 <span>পাঠদানরত শিক্ষক</span>
@@ -1463,7 +1651,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       <div
         className={`${
           isMobileView ? '' : 'lg:col-span-4'
-        } rounded-2xl border border-[#d6e2dc] dark:border-emerald-500/20 bg-[#eef5f2]/70 dark:bg-emerald-950/20 p-4 sm:p-5 flex flex-col justify-between gap-3`}
+        } rounded-xl border border-[#d6e2dc] dark:border-emerald-500/20 bg-[#eef5f2]/65 dark:bg-emerald-950/20 p-3.5 sm:p-4 flex flex-col justify-between gap-2.5`}
       >
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -1560,15 +1748,20 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-6">
-        {/* 1. Smart Live Telemetry Header */}
-        <section className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 sm:p-6 shadow-[0_12px_36px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_42px_-18px_rgba(0,0,0,0.65)]">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-stone-200/80 dark:border-slate-800/80">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <SchoolCrestLogo className="w-11 h-11 shrink-0 hidden sm:block mt-0.5" />
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center gap-2.5 flex-wrap text-xs">
-                  <span className="inline-flex items-center gap-2 font-bold text-[#145343] dark:text-emerald-400">
+      <div className="space-y-4">
+        {/* 1. Institutional Command Header & Live Telemetry */}
+        <section className="bg-white/90 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/20 overflow-hidden shadow-[0_12px_34px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_-20px_rgba(0,0,0,0.68)]">
+          {/* Top Brand & Live Instrument Row: Crest Logo Left + English School Name Right */}
+          <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200/80 dark:border-slate-800/85 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+            {/* Left: School Logo + Beautiful English School Name to its Right */}
+            <div className="flex items-center gap-3.5 min-w-0">
+              <SchoolCrestLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h1 className="text-base sm:text-xl lg:text-[22px] font-extrabold text-stone-900 dark:text-white tracking-tight leading-snug break-words">
+                  {englishSchoolName}
+                </h1>
+                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-[#145343] dark:text-emerald-400">
                     {inspectMode === 'live' &&
                       (timingTelemetry.state === 'live' ||
                         timingTelemetry.state === 'break' ||
@@ -1595,47 +1788,32 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                         </span>
                       )}
                     <span>
-                      {inspectMode === 'live'
-                        ? 'Smart Live Dashboard'
-                        : 'পিরিয়ড ইন্সপেক্টর প্রিভিউ'}
+                      {inspectMode === 'live' ? 'Smart Live Dashboard' : 'Schedule Inspector'}
                     </span>
                   </span>
                   <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
                     ·
                   </span>
-                  <span className="text-stone-600 dark:text-slate-300 font-medium truncate">
-                    {settings.schoolName}
+                  <span className="font-medium text-stone-600 dark:text-slate-300">
+                    Session {settings.academicYear}
                   </span>
-                </div>
-
-                <h1 className="text-xl sm:text-2xl font-extrabold text-stone-900 dark:text-white tracking-tight leading-snug">
-                  {isSchoolOffline ? (
-                    !isTodayWorkingDay ? (
-                      `আজ ${BENGALI_DAY_NAMES[currentDayEnum] || currentDayEnum} — সাপ্তাহিক ছুটি`
-                    ) : (
-                      'বর্তমানে শ্রেণি কার্যক্রম চলমান নেই (বিদ্যালয় সময়ের বাইরে)'
-                    )
-                  ) : isGlobalBreak ? (
-                    `টিফিন বিরতি চলমান · ${activePeriod?.label || '4th Period'} (${activePeriod?.startTime} – ${activePeriod?.endTime})`
-                  ) : (
-                    `${BENGALI_DAY_NAMES[activeDay] || activeDay} · ${activePeriod?.label || ''} (${activePeriod?.startTime || ''} – ${activePeriod?.endTime || ''})`
-                  )}
-                </h1>
-
-                <div className="flex items-center gap-2 flex-wrap text-xs text-stone-500 dark:text-slate-400">
-                  <Calendar className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400 shrink-0" />
-                  <span className="font-semibold text-stone-700 dark:text-slate-200">
-                    {liveDateFormatted}
-                  </span>
-                  <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
-                    /
-                  </span>
-                  <span className="font-mono text-[11px] tabular-nums">{liveDateEnFormatted}</span>
-                  {liveRemainingText && (
+                  {settings.schoolEiin && (
                     <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono font-semibold text-[#145343] dark:text-emerald-400 tabular-nums">
-                        {liveRemainingText}
+                      <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums">
+                        EIIN: {settings.schoolEiin}
+                      </span>
+                    </>
+                  )}
+                  {settings.schoolCode && (
+                    <>
+                      <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums">
+                        Code: {settings.schoolCode}
                       </span>
                     </>
                   )}
@@ -1643,23 +1821,57 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
               </div>
             </div>
 
-            {/* Right: Running Digital Clock Instrument + Live/Inspector Toggle */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
-              <div className="px-4 py-2.5 rounded-xl bg-gradient-to-br from-[#0e2d24] to-[#081a15] dark:from-[#0a231c] dark:to-[#07131a] border border-[#1f5143]/80 dark:border-emerald-500/30 text-white min-w-[188px] shadow-xs">
-                <div className="flex items-center justify-between gap-2 text-[10px] font-semibold tracking-wide text-emerald-200/85">
-                  <span>চলমান সময়</span>
-                  <span className="font-mono text-[#dfb053]">BDT</span>
+            {/* Right: Unified Digital Telemetry Pod + Live/Inspector Toggle */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
+              <div className="px-3.5 py-2 rounded-xl bg-gradient-to-br from-[#0e2d24] to-[#081a15] dark:from-[#09211a] dark:to-[#061118] border border-[#1f5143]/80 dark:border-emerald-500/30 text-white flex items-center justify-between sm:justify-start gap-3.5 shadow-xs">
+                <div>
+                  <div className="text-[10px] font-mono text-emerald-200/80 tabular-nums whitespace-nowrap">
+                    BDT · {liveDateEnFormatted}
+                  </div>
+                  <div className="text-lg sm:text-xl font-mono font-bold text-white tabular-nums tracking-tight leading-tight mt-0.5 whitespace-nowrap">
+                    {liveClockFormatted}
+                  </div>
                 </div>
-                <div className="text-xl font-mono font-bold text-white tabular-nums tracking-tight leading-tight mt-0.5">
-                  {liveClockFormatted}
+                <div className="w-px h-8 bg-emerald-400/20 shrink-0" aria-hidden="true" />
+                <div className="text-right sm:text-left">
+                  <div className="text-[10px] font-semibold text-emerald-200/80 whitespace-nowrap">
+                    {inspectMode === 'manual'
+                      ? 'Duration'
+                      : timingTelemetry.state === 'exam'
+                      ? 'Exam Day'
+                      : timingTelemetry.state === 'holiday'
+                      ? 'Holiday'
+                      : timingTelemetry.state === 'event'
+                      ? 'Campus Event'
+                      : timingTelemetry.state === 'live'
+                      ? 'Remaining'
+                      : timingTelemetry.state === 'break'
+                      ? 'Break Left'
+                      : timingTelemetry.state === 'upcoming'
+                      ? 'Starts In'
+                      : 'Status'}
+                  </div>
+                  <div
+                    className={`text-base sm:text-lg font-mono font-extrabold tabular-nums leading-tight mt-0.5 whitespace-nowrap ${
+                      timingTelemetry.state === 'holiday'
+                        ? 'text-rose-300'
+                        : timingTelemetry.state === 'exam'
+                        ? 'text-amber-300'
+                        : timingTelemetry.state === 'event'
+                        ? 'text-sky-300'
+                        : 'text-[#e5b95c]'
+                    }`}
+                  >
+                    {timingTelemetry.countdownFormatted}
+                  </div>
                 </div>
               </div>
 
-              <div className="relative flex items-center p-1 rounded-xl bg-[#f7f5f0]/80 dark:bg-[#08101a]/85 border border-stone-200 dark:border-slate-800">
+              <div className="relative flex items-center p-1 rounded-xl bg-[#f7f5f0]/90 dark:bg-[#08101a]/90 border border-stone-200 dark:border-slate-800 self-start sm:self-auto">
                 <button
                   type="button"
                   onClick={() => setInspectMode('live')}
-                  className={`relative z-10 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`relative z-10 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     inspectMode === 'live'
                       ? 'text-white'
                       : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
@@ -1677,7 +1889,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInspectMode('manual')}
-                  className={`relative z-10 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                  className={`relative z-10 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
                     inspectMode === 'manual'
                       ? 'text-white'
                       : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
@@ -1691,114 +1903,219 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     />
                   )}
                   <CalendarClock className="w-3.5 h-3.5" />
-                  <span>অন্য সময় দেখুন</span>
+                  <span>অন্য সময়</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Interactive Bell Period Timeline Strip */}
-          <div className="py-4 border-b border-stone-200/80 dark:border-slate-800">
-            <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
-              <div className="flex items-center gap-2 text-xs font-semibold text-stone-700 dark:text-slate-300">
-                <Activity className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
-                <span>আজকের পিরিয়ড টাইমলাইন ({BENGALI_DAY_NAMES[activeDay] || activeDay})</span>
-              </div>
-              {inspectMode === 'manual' ? (
+          {/* Active Period Status & Interactive Bell Schedule Strip (Paused in Live mode on Holiday / Exam / Event days) */}
+          <div className="px-4 sm:px-5 py-3 border-b border-stone-200/80 dark:border-slate-800/85">
+            {isCalendarClassOff ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start sm:items-center gap-2 min-w-0">
+                  {todayDayStatus.mode === 'exam_day' ? (
+                    <ClipboardCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+                  ) : todayDayStatus.mode === 'event_day' ? (
+                    <CalendarDays className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
+                  ) : (
+                    <CalendarOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-white flex items-center gap-2 flex-wrap">
+                      <span>
+                        {todayDayStatus.mode === 'exam_day'
+                          ? 'Exam Day Notice · নিয়মিত শ্রেণি কার্যক্রম বন্ধ'
+                          : todayDayStatus.mode === 'event_day'
+                          ? 'Campus Event Day · নিয়মিত শ্রেণি কার্যক্রম বন্ধ'
+                          : 'আজ শ্রেণি কার্যক্রম বন্ধ (Class Off)'}
+                      </span>
+                      {todayDayStatus.reasonLabel && (
+                        <>
+                          <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
+                            ·
+                          </span>
+                          <span
+                            className={`font-bold ${
+                              todayDayStatus.mode === 'exam_day'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : todayDayStatus.mode === 'event_day'
+                                ? 'text-indigo-700 dark:text-indigo-300'
+                                : 'text-rose-700 dark:text-rose-300'
+                            }`}
+                          >
+                            {todayDayStatus.reasonLabel}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
+                      <span>{liveDateFormatted}</span>
+                      {nextRegularClassInfo && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-[#145343] dark:text-emerald-400">
+                            পরবর্তী নিয়মিত ক্লাস: {nextRegularClassInfo.formattedBn}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setInspectMode('live')}
-                  className="text-[11px] font-bold text-[#145343] dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  onClick={() => setInspectMode('manual')}
+                  className="px-3 py-1.5 rounded-lg bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-800 text-[#145343] dark:text-emerald-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer flex items-center gap-1.5"
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>লাইভ সময়ে ফিরুন</span>
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>অন্য দিনের রুটিন প্রিভিউ</span>
                 </button>
-              ) : (
-                <span className="text-[11px] text-stone-500 dark:text-slate-400">
-                  যেকোনো পিরিয়ডে ক্লিক করে প্রিভিউ করুন
-                </span>
-              )}
-            </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <Activity className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400 shrink-0" />
+                    <span className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-white">
+                      {isSchoolOffline
+                        ? 'বর্তমানে শ্রেণি কার্যক্রম চলমান নেই (বিদ্যালয় সময়ের বাইরে)'
+                        : isGlobalBreak
+                        ? `টিফিন বিরতি · ${activePeriod?.label || '4th Period'} (${activePeriod?.startTime} – ${activePeriod?.endTime})`
+                        : `${BENGALI_DAY_NAMES[activeDay] || activeDay} · ${activePeriod?.label || ''} (${activePeriod?.startTime || ''} – ${activePeriod?.endTime || ''})`}
+                    </span>
+                    <span className="hidden md:inline text-stone-300 dark:text-slate-700" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="hidden md:inline text-[11px] font-medium text-stone-500 dark:text-slate-400">
+                      {liveDateFormatted}
+                    </span>
+                    {inspectMode === 'live' && todayDayStatus.secondaryEventNote && (
+                      <>
+                        <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                          {todayDayStatus.secondaryEventNote}
+                        </span>
+                      </>
+                    )}
+                  </div>
 
-            <div className="flex items-stretch gap-2 overflow-x-auto scrollbar-none pb-1">
-              {periodTimings.map(p => {
-                const win = parsedWindows.find(w => w.period.periodIndex === p.periodIndex);
-                const isLiveSlot =
-                  inspectMode === 'live' && liveWindow?.period.periodIndex === p.periodIndex;
-                const isSelectedSlot = activePeriod?.periodIndex === p.periodIndex;
-                const isPassed =
-                  inspectMode === 'live' &&
-                  isTodayWorkingDay &&
-                  win !== undefined &&
-                  nowMinutesFloat >= win.endMinutes;
-                const isBreakSlot = Boolean(p.isBreak || p.isLocked);
-
-                return (
-                  <motion.button
-                    whileTap={{ scale: 0.97 }}
-                    key={p.periodIndex}
-                    type="button"
-                    onClick={() => {
-                      if (inspectMode === 'manual' && manualPeriodIndex === p.periodIndex) {
-                        setInspectMode('live');
-                      } else {
-                        setInspectMode('manual');
-                        setManualDay(isTodayWorkingDay ? currentDayEnum : workingDays[0] || 'Sunday');
-                        setManualPeriodIndex(p.periodIndex);
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWhatsAppModalConfig({
+                          open: true,
+                          mode: todayDayStatus.mode === 'exam_day' ? 'exam' : 'substitution',
+                          audience: 'guardians',
+                        })
                       }
-                    }}
-                    className={`relative min-w-[126px] flex-1 px-3 py-2.5 rounded-xl border text-left transition-colors shrink-0 cursor-pointer ${
-                      isLiveSlot
-                        ? 'bg-[#eef5f2] dark:bg-emerald-950/50 border-[#145343] dark:border-emerald-500'
-                        : isSelectedSlot
-                        ? 'bg-sky-50/80 dark:bg-sky-950/40 border-sky-500 dark:border-sky-500'
-                        : isBreakSlot
-                        ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/50 hover:border-amber-400'
-                        : isPassed
-                        ? 'bg-stone-50 dark:bg-slate-900/50 border-stone-200/80 dark:border-slate-800 opacity-75 hover:opacity-100'
-                        : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 hover:border-[#145343]/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span
-                        className={`text-[11px] font-bold truncate ${
+                      className="px-2.5 py-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp Notice</span>
+                    </button>
+
+                    {inspectMode === 'manual' ? (
+                      <button
+                        type="button"
+                        onClick={() => setInspectMode('live')}
+                        className="text-[11px] font-bold text-[#145343] dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>লাইভ সময়ে ফিরুন</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-stone-400 dark:text-slate-500 shrink-0">
+                        {liveRemainingText || 'যেকোনো পিরিয়ডে ক্লিক করে প্রিভিউ করুন'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-stretch gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                  {periodTimings.map(p => {
+                    const win = parsedWindows.find(w => w.period.periodIndex === p.periodIndex);
+                    const isLiveSlot =
+                      inspectMode === 'live' && liveWindow?.period.periodIndex === p.periodIndex;
+                    const isSelectedSlot = activePeriod?.periodIndex === p.periodIndex;
+                    const isPassed =
+                      inspectMode === 'live' &&
+                      isTodayRegularClassDay &&
+                      win !== undefined &&
+                      nowMinutesFloat >= win.endMinutes;
+                    const isBreakSlot = Boolean(p.isBreak || p.isLocked);
+
+                    return (
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
+                        key={p.periodIndex}
+                        type="button"
+                        onClick={() => {
+                          if (inspectMode === 'manual' && manualPeriodIndex === p.periodIndex) {
+                            setInspectMode('live');
+                          } else {
+                            setInspectMode('manual');
+                            setManualDay(isTodayWorkingDay ? currentDayEnum : workingDays[0] || 'Sunday');
+                            setManualPeriodIndex(p.periodIndex);
+                          }
+                        }}
+                        className={`relative min-w-[118px] flex-1 px-3 py-2 rounded-xl border text-left transition-colors shrink-0 cursor-pointer ${
                           isLiveSlot
-                            ? 'text-[#145343] dark:text-emerald-300'
+                            ? 'bg-[#eef5f2] dark:bg-emerald-950/50 border-[#145343] dark:border-emerald-500'
+                            : isSelectedSlot
+                            ? 'bg-sky-50/80 dark:bg-sky-950/40 border-sky-500 dark:border-sky-500'
                             : isBreakSlot
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-stone-800 dark:text-slate-100'
+                            ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/50 hover:border-amber-400'
+                            : isPassed
+                            ? 'bg-stone-50 dark:bg-slate-900/50 border-stone-200/80 dark:border-slate-800 opacity-75 hover:opacity-100'
+                            : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 hover:border-[#145343]/60'
                         }`}
                       >
-                        {isBreakSlot ? 'টিফিন বিরতি' : p.label}
-                      </span>
-                      {isLiveSlot ? (
-                        <span className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 shrink-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                          <span>NOW</span>
-                        </span>
-                      ) : isPassed ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-stone-400 dark:text-slate-500 shrink-0" />
-                      ) : null}
-                    </div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`text-[11px] font-bold truncate ${
+                              isLiveSlot
+                                ? 'text-[#145343] dark:text-emerald-300'
+                                : isBreakSlot
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-stone-800 dark:text-slate-100'
+                            }`}
+                          >
+                            {isBreakSlot ? 'টিফিন বিরতি' : p.label}
+                          </span>
+                          {isLiveSlot ? (
+                            <span className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 shrink-0">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                              <span>NOW</span>
+                            </span>
+                          ) : isPassed ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-stone-400 dark:text-slate-500 shrink-0" />
+                          ) : null}
+                        </div>
 
-                    <div className="text-[10px] font-mono text-stone-500 dark:text-slate-400 tabular-nums mt-0.5 whitespace-nowrap">
-                      {p.startTime} – {p.endTime}
-                    </div>
+                        <div className="text-[10px] font-mono text-stone-500 dark:text-slate-400 tabular-nums mt-0.5 whitespace-nowrap">
+                          {p.startTime} – {p.endTime}
+                        </div>
 
-                    {isLiveSlot && (
-                      <div className="mt-2 h-1 w-full bg-stone-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full w-full bg-[#145343] dark:bg-emerald-400 origin-left transition-transform duration-700 ease-out"
-                          style={{
-                            transform: `scaleX(${Math.max(0.03, timingTelemetry.progressPercent / 100)})`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </motion.button>
-                );
-              })}
-            </div>
+                        {isLiveSlot && (
+                          <div className="mt-1.5 h-1 w-full bg-stone-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full w-full bg-[#145343] dark:bg-emerald-400 origin-left transition-transform duration-700 ease-out"
+                              style={{
+                                transform: `scaleX(${Math.max(0.03, timingTelemetry.progressPercent / 100)})`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Manual Day/Period Picker */}
@@ -1809,7 +2126,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="pt-4 pb-3 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-stone-200/70 dark:border-slate-800"
+                className="px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-stone-200/75 dark:border-slate-800 bg-[#f9f8f4]/70 dark:bg-[#08101a]/60"
               >
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-semibold text-stone-500 dark:text-slate-400 mr-1">
@@ -1823,7 +2140,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                         manualDay === day
                           ? 'bg-[#145343] text-white'
-                          : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
+                          : 'bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {BENGALI_DAY_NAMES[day] || day}
@@ -1845,7 +2162,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                           ? p.isBreak || p.isLocked
                             ? 'bg-amber-600 text-white'
                             : 'bg-[#145343] text-white'
-                          : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
+                          : 'bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {p.isBreak || p.isLocked ? 'টিফিন' : `P${p.periodIndex}`}
@@ -1856,57 +2173,259 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
             )}
           </AnimatePresence>
 
-          {/* Crisp 4-Column Tabular Metrics Strip */}
-          <div className={`grid gap-4 pt-4 ${isMobileView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
-            <div className="border-r border-stone-200/80 dark:border-slate-800 pr-4">
-              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
-                চলমান সেকশন
+          {/* Compact 4-Column Hairline KPI Bar */}
+          {isCalendarClassOff ? (
+            <div
+              className={`grid divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-slate-800/80 bg-[#faf9f6]/65 dark:bg-[#08101a]/55 ${
+                isMobileView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'
+              }`}
+            >
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  আজকের স্ট্যাটাস
+                </span>
+                <span
+                  className={`text-sm sm:text-base font-bold ${
+                    todayDayStatus.mode === 'exam_day'
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : todayDayStatus.mode === 'event_day'
+                      ? 'text-indigo-700 dark:text-indigo-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {todayDayStatus.mode === 'exam_day'
+                    ? 'Exam Day'
+                    : todayDayStatus.mode === 'event_day'
+                    ? 'Event Day'
+                    : 'Class Off'}
+                </span>
               </div>
-              <div className="text-2xl font-mono font-bold text-[#145343] dark:text-emerald-400 tabular-nums mt-0.5">
-                {metrics.runningSections}
-                <span className="text-xs font-normal text-stone-400 ml-1">/ {metrics.totalSections}</span>
-              </div>
-            </div>
 
-            <div className="lg:border-r border-stone-200/80 dark:border-slate-800 pr-4">
-              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
-                ক্লাসরুমে শিক্ষক
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  নিয়মিত ক্লাস
+                </span>
+                <span className="text-sm sm:text-base font-bold text-stone-700 dark:text-slate-200">
+                  বন্ধ (Off)
+                </span>
               </div>
-              <div className="text-2xl font-mono font-bold text-stone-900 dark:text-white tabular-nums mt-0.5">
-                {metrics.teachersInClass}
-                <span className="text-xs font-normal text-stone-400 ml-1">জন</span>
-              </div>
-            </div>
 
-            <div className="border-r border-stone-200/80 dark:border-slate-800 pr-4">
-              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
-                ফ্রি / স্ট্যান্ডবাই শিক্ষক
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  মোট সেকশন / শিক্ষক
+                </span>
+                <span className="text-sm sm:text-base font-mono font-bold text-stone-900 dark:text-white tabular-nums">
+                  {metrics.totalSections} · {teachers.length}
+                </span>
               </div>
-              <div className="text-2xl font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
-                {metrics.freeTeachers}
-                <span className="text-xs font-normal text-stone-400 ml-1">জন</span>
-              </div>
-            </div>
 
-            <div>
-              <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
-                ছুটিপ্রাপ্ত সেকশন
-              </div>
-              <div className="text-2xl font-mono font-bold text-stone-600 dark:text-slate-300 tabular-nums mt-0.5">
-                {metrics.dismissedSections}
-                <span className="text-xs font-normal text-stone-400 ml-1">টি</span>
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  পরবর্তী ক্লাস
+                </span>
+                <span className="text-xs sm:text-sm font-mono font-bold text-[#145343] dark:text-emerald-400 tabular-nums truncate">
+                  {nextRegularClassInfo?.formattedEn || '—'}
+                </span>
               </div>
             </div>
-          </div>
+          ) : (
+            <div
+              className={`grid divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-slate-800/80 bg-[#faf9f6]/65 dark:bg-[#08101a]/55 ${
+                isMobileView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'
+              }`}
+            >
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  চলমান সেকশন
+                </span>
+                <span className="text-lg sm:text-xl font-mono font-bold text-[#145343] dark:text-emerald-400 tabular-nums">
+                  {metrics.runningSections}
+                  <span className="text-xs font-normal text-stone-400 ml-1">/ {metrics.totalSections}</span>
+                </span>
+              </div>
+
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  ক্লাসরুমে শিক্ষক
+                </span>
+                <span className="text-lg sm:text-xl font-mono font-bold text-stone-900 dark:text-white tabular-nums">
+                  {metrics.teachersInClass}
+                  <span className="text-xs font-normal text-stone-400 ml-1">জন</span>
+                </span>
+              </div>
+
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  ফ্রি / স্ট্যান্ডবাই
+                </span>
+                <span className="text-lg sm:text-xl font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                  {metrics.freeTeachers}
+                  <span className="text-xs font-normal text-stone-400 ml-1">জন</span>
+                </span>
+              </div>
+
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                  ছুটিপ্রাপ্ত সেকশন
+                </span>
+                <span className="text-lg sm:text-xl font-mono font-bold text-stone-600 dark:text-slate-300 tabular-nums">
+                  {metrics.dismissedSections}
+                  <span className="text-xs font-normal text-stone-400 ml-1">টি</span>
+                </span>
+              </div>
+            </div>
+          )}
         </section>
 
+        {/* 2A. Dedicated Exam Day Notice / Holiday Notice Stage (Live Mode on Academic Calendar Class-Off Days) */}
+        {isCalendarClassOff ? (
+          <section
+            className={`bg-white/92 dark:bg-[#0c1420]/90 backdrop-blur-md rounded-2xl border overflow-hidden shadow-[0_12px_34px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_46px_-20px_rgba(0,0,0,0.7)] ${
+              todayDayStatus.mode === 'exam_day'
+                ? 'border-amber-300/80 dark:border-amber-500/30'
+                : todayDayStatus.mode === 'event_day'
+                ? 'border-indigo-300/80 dark:border-indigo-500/30'
+                : 'border-rose-200/90 dark:border-rose-500/25'
+            }`}
+          >
+            <div
+              className={`px-5 py-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                todayDayStatus.mode === 'exam_day'
+                  ? 'bg-amber-50/75 dark:bg-amber-950/25 border-amber-200/80 dark:border-amber-500/20'
+                  : todayDayStatus.mode === 'event_day'
+                  ? 'bg-indigo-50/70 dark:bg-indigo-950/25 border-indigo-200/80 dark:border-indigo-500/20'
+                  : 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-500/20'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    todayDayStatus.mode === 'exam_day'
+                      ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300'
+                      : todayDayStatus.mode === 'event_day'
+                      ? 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300'
+                      : 'bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {todayDayStatus.mode === 'exam_day' ? (
+                    <ClipboardCheck className="w-5 h-5" />
+                  ) : todayDayStatus.mode === 'event_day' ? (
+                    <CalendarDays className="w-5 h-5" />
+                  ) : (
+                    <CalendarOff className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className={`text-[11px] font-bold tracking-wide ${
+                      todayDayStatus.mode === 'exam_day'
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : todayDayStatus.mode === 'event_day'
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    {todayDayStatus.mode === 'exam_day'
+                      ? 'Exam Day Notice · Academic Calendar'
+                      : todayDayStatus.mode === 'event_day'
+                      ? 'Campus Event Notice · Academic Calendar'
+                      : 'Holiday & Class Off Notice · Academic Calendar'}
+                  </div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-white tracking-tight">
+                    {todayDayStatus.mode === 'exam_day'
+                      ? 'আজ পরীক্ষা দিবস — নিয়মিত শ্রেণি পাঠদান স্থগিত রয়েছে'
+                      : todayDayStatus.mode === 'event_day'
+                      ? 'আজ বিশেষ ক্যাম্পাস কার্যক্রম — নিয়মিত শ্রেণি কার্যক্রম বন্ধ'
+                      : 'আজ একাডেমিক ক্যালেন্ডার অনুযায়ী শ্রেণি কার্যক্রম বন্ধ'}
+                  </h2>
+                </div>
+              </div>
+
+              <div className="text-xs font-mono font-semibold text-stone-600 dark:text-slate-300 tabular-nums shrink-0">
+                {liveDateEnFormatted}
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                <div className="md:col-span-7 rounded-xl border border-stone-200/85 dark:border-slate-800 bg-[#f9f8f4]/80 dark:bg-[#08101b]/75 p-4 space-y-2">
+                  <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+                    {todayDayStatus.mode === 'exam_day'
+                      ? 'আজকের পরীক্ষার বিবরণ'
+                      : 'ক্যালেন্ডার ছুটির কারণ / দিবস'}
+                  </div>
+                  <div className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-white leading-snug">
+                    {todayDayStatus.reasonLabel}
+                  </div>
+                  <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
+                    {todayDayStatus.mode === 'exam_day'
+                      ? 'আজ পরীক্ষা চলমান থাকায় নিয়মিত রুটিন অনুযায়ী পিরিয়ড ও শ্রেণি পাঠদান বন্ধ রয়েছে। সকল শিক্ষক ও শিক্ষার্থীরা নির্ধারিত পরীক্ষার সময়সূচি অনুযায়ী দায়িত্ব ও পরীক্ষায় অংশগ্রহণ করবেন।'
+                      : todayDayStatus.mode === 'event_day'
+                      ? 'আজ ক্যাম্পাসের নির্ধারিত বিশেষ কার্যক্রম অনুষ্ঠিত হচ্ছে; তাই নিয়মিত শ্রেণি রুটিন ও লাইভ পিরিয়ড টাইমলাইন বন্ধ রাখা হয়েছে।'
+                      : 'একাডেমিক ক্যালেন্ডার অনুযায়ী আজকের তারিখে কোনো নিয়মিত ক্লাস নির্ধারিত নেই। তাই লাইভ ক্লাস, পিরিয়ড টাইমলাইন ও স্পটলাইট সাময়িকভাবে বন্ধ রয়েছে।'}
+                  </p>
+                </div>
+
+                <div className="md:col-span-5 rounded-xl border border-[#d6e2dc] dark:border-emerald-500/20 bg-[#eef5f2]/65 dark:bg-emerald-950/20 p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold text-[#145343] dark:text-emerald-400">
+                      পরবর্তী নিয়মিত শ্রেণি কার্যক্রম
+                    </div>
+                    <div className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-white">
+                      {nextRegularClassInfo
+                        ? nextRegularClassInfo.formattedBn
+                        : 'একাডেমিক ক্যালেন্ডার দেখুন'}
+                    </div>
+                    {nextRegularClassInfo && (
+                      <div className="text-[11px] font-mono text-stone-500 dark:text-slate-400 tabular-nums">
+                        {nextRegularClassInfo.formattedEn}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2.5 border-t border-stone-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWhatsAppModalConfig({
+                            open: true,
+                            mode: todayDayStatus.mode === 'exam_day' ? 'exam' : 'substitution',
+                            audience: 'guardians',
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {todayDayStatus.mode === 'exam_day'
+                            ? 'WhatsApp-এ Exam Notice শেয়ার'
+                            : 'WhatsApp-এ নোটিশ পাঠান'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInspectMode('manual')}
+                        className="px-3.5 py-2 rounded-lg bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        <span>কর্মদিবসের রুটিন প্রিভিউ</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
         {/* 2. Dominant Animated Spotlight Stage (Auto-Cycles Classes 1-10 every 5s with spring motion) */}
         {(spotlightPlaylist.length > 0 || spotlightData) && (
-          <section className="bg-white/86 dark:bg-[#0c1420]/86 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/20 overflow-hidden shadow-[0_16px_42px_-18px_rgba(20,83,67,0.18)] dark:shadow-[0_20px_50px_-20px_rgba(0,0,0,0.72)]">
+          <section className="bg-white/90 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/20 overflow-hidden shadow-[0_12px_34px_-18px_rgba(20,83,67,0.16)] dark:shadow-[0_18px_46px_-20px_rgba(0,0,0,0.72)]">
             {/* Spotlight Header & Controls */}
-            <div className="px-4 sm:px-6 py-4 bg-[#f7f5f0]/80 dark:bg-[#08101a]/80 border-b border-stone-200/85 dark:border-slate-800/90 space-y-3">
-              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <div className="px-4 sm:px-5 py-3 bg-[#f7f5f0]/80 dark:bg-[#08101a]/80 border-b border-stone-200/85 dark:border-slate-800/90 space-y-2.5">
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
                   <Radio
                     className={`w-4 h-4 shrink-0 ${
                       timingTelemetry.state === 'live'
@@ -1914,8 +2433,8 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                         : 'text-[#145343] dark:text-emerald-400'
                     }`}
                   />
-                  <h2 className="text-sm font-extrabold text-stone-900 dark:text-white truncate">
-                    Spotlight · চলমান ক্লাস ও পরবর্তী পিরিয়ড
+                  <h2 className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-white truncate">
+                    Live Class Spotlight · চলমান ও পরবর্তী পিরিয়ড
                   </h2>
                   <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
                     ·
@@ -1928,7 +2447,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                           activePlaylistIndex >= 0 ? activePlaylistIndex + 1 : 1
                         }/${filteredSpotlightPlaylist.length})`
                       : filteredSpotlightPlaylist.length === 1
-                      ? '১টি সেকশন মিলেছে'
+                      ? '১টি সেকশন'
                       : `বিরতি (${
                           activePlaylistIndex >= 0 ? activePlaylistIndex + 1 : 1
                         }/${filteredSpotlightPlaylist.length})`}
@@ -1937,7 +2456,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
 
                 <div className="flex items-center gap-2 flex-wrap">
                   {/* Spotlight Cycling List Search Bar */}
-                  <div className="relative flex-1 min-w-[210px] sm:w-64">
+                  <div className="relative flex-1 min-w-[200px] sm:w-56">
                     <Search
                       className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                       aria-hidden="true"
@@ -1946,9 +2465,9 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       type="text"
                       value={spotlightSearchQuery}
                       onChange={e => setSpotlightSearchQuery(e.target.value)}
-                      placeholder="সাইক্লিং তালিকায় শ্রেণি বা শিক্ষক খুঁজুন..."
+                      placeholder="শ্রেণি বা শিক্ষক খুঁজুন..."
                       aria-label="সাইক্লিং তালিকায় শ্রেণি বা শিক্ষক খুঁজুন"
-                      className="w-full min-h-[38px] pl-8 pr-8 py-1.5 text-xs bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#145343]/40 focus:border-[#145343]"
+                      className="w-full min-h-[36px] pl-8 pr-8 py-1.5 text-xs bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#145343]/40 focus:border-[#145343]"
                     />
                     {spotlightSearchQuery && (
                       <button
@@ -1972,7 +2491,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       disabled={filteredSpotlightPlaylist.length <= 1}
                       title="পূর্ববর্তী শ্রেণি"
                       aria-label="Previous Class"
-                      className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-md text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                      className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </motion.button>
@@ -1994,7 +2513,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                         setIsAutoRotating(prev => !prev);
                       }}
                       title={isAutoRotating ? 'অটো-রোটেশন বিরতি দিন' : 'Class 1–10 অটো-রোটেশন চালু করুন'}
-                      className={`min-h-[34px] px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                         isAutoRotating
                           ? 'bg-[#145343] text-white dark:bg-emerald-600'
                           : 'text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700'
@@ -2019,7 +2538,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       disabled={filteredSpotlightPlaylist.length <= 1}
                       title="পরবর্তী শ্রেণি"
                       aria-label="Next Class"
-                      className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-md text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                      className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </motion.button>
@@ -2033,7 +2552,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       if (!nextCls) return;
                       jumpToSpotlight(nextCls.id, nextCls.sections[0]?.id || '');
                     }}
-                    className="min-h-[38px] px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white cursor-pointer"
+                    className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white cursor-pointer"
                   >
                     {classes.map(c => (
                       <option key={c.id} value={c.id}>
@@ -2046,7 +2565,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     aria-label="Select Spotlight Section"
                     value={focusSection?.id || ''}
                     onChange={e => jumpToSpotlight(focusClass.id, e.target.value)}
-                    className="min-h-[38px] px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white cursor-pointer"
+                    className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-lg text-stone-900 dark:text-white cursor-pointer"
                   >
                     {focusClass?.sections.map(s => (
                       <option key={s.id} value={s.id}>
@@ -2063,7 +2582,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       onClick={() =>
                         onSelectClassSection(spotlightData.cls.id, spotlightData.section.id)
                       }
-                      className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-[#145343] dark:text-emerald-300 bg-white dark:bg-slate-800 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800 rounded-lg flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[36px] px-3 py-1 text-xs font-semibold text-[#145343] dark:text-emerald-300 bg-white dark:bg-slate-800 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/60 border border-[#bfd5cc] dark:border-emerald-800 rounded-lg flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>পূর্ণ রুটিন</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
@@ -2074,7 +2593,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
 
               {/* Class 1 -> 10 Quick Progress Step Track with spring layoutId */}
               {filteredClassOneToTenTabs.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-0.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
                   <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400 mr-1 whitespace-nowrap shrink-0">
                     Class 1–10:
                   </span>
@@ -2090,7 +2609,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                         type="button"
                         onClick={() => jumpToSpotlight(tab.classId, firstMatchedSection, true)}
                         title={`Class ${tab.level} দেখুন`}
-                        className={`relative z-10 min-w-[32px] h-7 px-2.5 rounded-md text-[11px] font-mono font-bold tabular-nums transition-colors shrink-0 cursor-pointer ${
+                        className={`relative z-10 min-w-[30px] h-7 px-2.5 rounded-md text-[11px] font-mono font-bold tabular-nums transition-colors shrink-0 cursor-pointer ${
                           isCurrentLevel
                             ? 'text-white'
                             : 'bg-white dark:bg-slate-800 text-stone-600 dark:text-slate-300 border border-stone-200 dark:border-slate-700 hover:border-[#145343]/60'
@@ -2112,7 +2631,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
             </div>
 
             {/* 5-Second Animated Cycle Progress Sweep Bar */}
-            <div className="h-1 w-full bg-stone-100 dark:bg-slate-800 overflow-hidden" aria-hidden="true">
+            <div className="h-0.5 w-full bg-stone-100 dark:bg-slate-800 overflow-hidden" aria-hidden="true">
               {isAutoRotating &&
               filteredSpotlightPlaylist.length > 1 &&
               modalTeacherId === null &&
@@ -2126,42 +2645,40 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
               )}
             </div>
 
-            {/* Continuously Mounted Spotlight Shell (Period & Countdown stay mounted; Summary uses spring directional transitions) */}
-            <div className="p-4 sm:p-6 space-y-5">
-              {/* Top Row: Current Period + Circular Remaining Time Gauge */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200/70 dark:border-slate-800">
-                <div className="space-y-1">
-                  <div className="text-[11px] font-semibold tracking-wide text-stone-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400" />
-                    <span>বর্তমান পিরিয়ড</span>
-                  </div>
-                  <div className="text-xl sm:text-2xl font-extrabold text-stone-900 dark:text-white flex items-center gap-2.5 flex-wrap tracking-tight">
-                    <span>
-                      {activePeriod
-                        ? activePeriod.label
-                        : timingTelemetry.state === 'upcoming' && nextUpcomingWindow
-                        ? `${nextUpcomingWindow.period.label} (আসন্ন)`
-                        : 'এখন কোনো পিরিয়ড নেই'}
+            {/* Compact Spotlight Shell (Slim Period Telemetry Bar + Animated Summary Grid) */}
+            <div className="p-4 sm:p-5 space-y-3.5">
+              {/* Compact 1-Line Active Period & Inline Ring Gauge */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-200/75 dark:border-slate-800">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <Clock className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+                  <span className="text-xs font-semibold text-stone-500 dark:text-slate-400">
+                    বর্তমান পিরিয়ড:
+                  </span>
+                  <span className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-white tracking-tight">
+                    {activePeriod
+                      ? activePeriod.label
+                      : timingTelemetry.state === 'upcoming' && nextUpcomingWindow
+                      ? `${nextUpcomingWindow.period.label} (আসন্ন)`
+                      : 'এখন কোনো পিরিয়ড নেই'}
+                  </span>
+                  {activePeriod && (
+                    <span className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 tabular-nums">
+                      ({activePeriod.startTime} – {activePeriod.endTime})
                     </span>
-                    {activePeriod && (
-                      <span className="text-xs sm:text-sm font-mono font-semibold text-stone-500 dark:text-slate-400 tabular-nums">
-                        ({activePeriod.startTime} – {activePeriod.endTime})
-                      </span>
-                    )}
-                  </div>
+                  )}
                 </div>
 
-                {/* Animated Circular Remaining Time Indicator */}
-                <div className="flex items-center gap-3.5 bg-[#f7f5f0] dark:bg-slate-900/80 border border-stone-200 dark:border-slate-800 rounded-2xl px-4 py-2.5 shrink-0">
-                  <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
-                    <svg className="w-14 h-14 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
+                {/* Inline Mini Progress Ring + Countdown */}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+                    <svg className="w-8 h-8 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
                       <circle
                         cx="48"
                         cy="48"
                         r={ringRadius}
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="7"
+                        strokeWidth="10"
                         className="text-stone-200 dark:text-slate-800"
                       />
                       <circle
@@ -2170,7 +2687,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                         r={ringRadius}
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="7"
+                        strokeWidth="10"
                         strokeLinecap="round"
                         strokeDasharray={ringCircumference}
                         strokeDashoffset={
@@ -2185,18 +2702,17 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                         }`}
                       />
                     </svg>
-                    <Timer className="w-4 h-4 text-[#145343] dark:text-emerald-400 absolute" />
+                    <Timer className="w-3 h-3 text-[#145343] dark:text-emerald-400 absolute" />
                   </div>
-                  <div>
-                    <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
-                      অবশিষ্ট সময়
-                    </div>
-                    <div className="text-xl font-mono font-extrabold text-[#145343] dark:text-emerald-400 tabular-nums leading-tight">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-sm sm:text-base font-mono font-extrabold text-[#145343] dark:text-emerald-400 tabular-nums">
                       {timingTelemetry.countdownFormatted}
-                    </div>
-                    <div className="text-[11px] text-stone-500 dark:text-slate-400">
-                      {timingTelemetry.subLabel || 'রুটিন সিঙ্কড'}
-                    </div>
+                    </span>
+                    <span className="text-[11px] font-medium text-stone-500 dark:text-slate-400">
+                      {timingTelemetry.state === 'live' || timingTelemetry.state === 'break'
+                        ? `${Math.round(timingTelemetry.progressPercent)}% · ${timingTelemetry.subLabel}`
+                        : timingTelemetry.subLabel || 'রুটিন সিঙ্কড'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2236,7 +2752,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                   </AnimatePresence>
                 </div>
               ) : (
-                <div className="py-9 px-4 rounded-xl bg-[#f7f5f0]/70 dark:bg-slate-900/50 border border-stone-200/80 dark:border-slate-800 text-center space-y-3">
+                <div className="py-8 px-4 rounded-xl bg-[#f7f5f0]/70 dark:bg-slate-900/50 border border-stone-200/80 dark:border-slate-800 text-center space-y-2.5">
                   <p className="text-sm font-bold text-stone-800 dark:text-slate-200">
                     "{spotlightSearchQuery.trim()}"-এর সাথে মিলে এমন কোনো শ্রেণি বা শিক্ষক সাইক্লিং তালিকায় পাওয়া যায়নি
                   </p>
@@ -2254,37 +2770,13 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                   </motion.button>
                 </div>
               )}
-
-              {/* Continuously Mounted Full-Width Elapsed Progress Bar */}
-              {(timingTelemetry.state === 'live' || timingTelemetry.state === 'break') && (
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between text-[11px] font-medium text-stone-500 dark:text-slate-400">
-                    <span>পিরিয়ড অগ্রগতি</span>
-                    <span className="font-mono font-bold text-[#145343] dark:text-emerald-400 tabular-nums">
-                      {Math.round(timingTelemetry.progressPercent)}%
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-stone-200 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full w-full origin-left transition-transform duration-700 ease-out ${
-                        timingTelemetry.state === 'break'
-                          ? 'bg-amber-500'
-                          : 'bg-[#145343] dark:bg-emerald-500'
-                      }`}
-                      style={{
-                        transform: `scaleX(${Math.max(0.02, timingTelemetry.progressPercent / 100)})`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
           </section>
         )}
 
         {/* Offline Notice Banner (Live mode outside school hours) */}
         {isSchoolOffline && (
-          <div className="bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <div className="bg-amber-50/85 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900/60 rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
             <div>
               <strong>এখন লাইভ ক্লাস চলাকালীন সময় নয়</strong> ({BENGALI_DAY_NAMES[currentDayEnum]},{' '}
               {liveClockFormatted})। নিচে যেকোনো দিনের নির্দিষ্ট পিরিয়ডে কোন শ্রেণিতে কে ক্লাস নিচ্ছেন তা পরীক্ষা করতে পারেন।
@@ -2301,7 +2793,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
         )}
 
         {/* 3. Unified Sub-navigation & Filters */}
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="bg-white/90 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/20 px-4 py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-5 border-b md:border-b-0 border-stone-100 dark:border-slate-800 pb-2 md:pb-0 flex-wrap">
             <button
               type="button"
@@ -2810,6 +3302,8 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
             </div>
           </div>
         )}
+          </>
+        )}
 
         {/* Interactive Spring-Bounce Teacher Weekly Routine & Contact Modal */}
         <TeacherQuickRoutineModal
@@ -3068,6 +3562,29 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        <WhatsAppNoticeModal
+          isOpen={whatsAppModalConfig.open}
+          onClose={() => setWhatsAppModalConfig(prev => ({ ...prev, open: false }))}
+          settings={settings}
+          classes={classes}
+          teachers={teachers}
+          periodTimings={periodTimings}
+          proxyLogs={proxyLogs}
+          calendarOverrides={calendarOverrides}
+          initialMode={whatsAppModalConfig.mode}
+          initialAudience={whatsAppModalConfig.audience}
+          initialDate={todayDateKey}
+          initialExamTitle={
+            todayDayStatus.mode === 'exam_day' && todayDayStatus.reasonLabel
+              ? todayDayStatus.reasonLabel
+              : undefined
+          }
+          initialNextRegularClassLabel={
+            nextRegularClassInfo ? nextRegularClassInfo.formattedBn : null
+          }
+          onSaveTemplates={onUpdateWhatsAppTemplates}
+        />
       </div>
     </MotionConfig>
   );

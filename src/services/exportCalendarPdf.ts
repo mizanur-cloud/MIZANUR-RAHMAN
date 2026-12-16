@@ -1,11 +1,14 @@
 import jsPDF from 'jspdf';
 import {
-  ACADEMIC_CALENDAR_2026_DAYS,
-  ACADEMIC_CALENDAR_2026_MONTHS,
   AcademicCalendarDaySeed,
   CALENDAR_LEGEND_ITEMS,
   resolveEffectiveCalendarDay,
 } from '../data/academicCalendar2026';
+import {
+  getCalendarDaysForYear,
+  getCalendarMonthsForYear,
+  resolveCalendarYearKey,
+} from '../data/academicCalendarRegistry';
 import { AcademicCalendarDoc, CalendarTrackColor } from '../types';
 import { loadSchoolLogoImage } from './logoAsset';
 
@@ -192,12 +195,16 @@ export async function exportAcademicCalendarPdf(params: {
   const logoImg = await loadSchoolLogoImage();
   const offSet = new Set(calendar.offDates || []);
 
+  const resolvedYear = resolveCalendarYearKey(academicYear);
+  const yearDays = getCalendarDaysForYear(resolvedYear);
+  const yearMonths = getCalendarMonthsForYear(resolvedYear);
+
   // Build effective day lookup map
   const effectiveByMonth = new Map<number, Map<number, AcademicCalendarDaySeed>>();
   for (let m = 1; m <= 12; m++) {
     effectiveByMonth.set(m, new Map());
   }
-  for (const seed of ACADEMIC_CALENDAR_2026_DAYS) {
+  for (const seed of yearDays) {
     const eff = resolveEffectiveCalendarDay(seed, calendar.customOverrides?.[seed.dateKey]);
     effectiveByMonth.get(seed.month)?.set(seed.dayOfMonth, eff);
   }
@@ -231,7 +238,7 @@ export async function exportAcademicCalendarPdf(params: {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const quarterMonths = ACADEMIC_CALENDAR_2026_MONTHS.filter(m => m.quarter === quarterNum);
+    const quarterMonths = yearMonths.filter(m => m.quarter === quarterNum);
 
     // Quarter counts for header badge
     let qDays = 0;
@@ -626,7 +633,7 @@ export async function exportAcademicCalendarPdf(params: {
   });
 
   const quarterSuffix =
-    quarters.length === 4 ? 'Full_Year_2026' : quarters.map(q => `Q${q}`).join('_');
+    quarters.length === 4 ? `Full_Year_${resolvedYear}` : `${resolvedYear}_${quarters.map(q => `Q${q}`).join('_')}`;
   doc.save(
     `${institutionTitle.replace(/[^a-zA-Z0-9]+/g, '_')}_Academic_Calendar_${quarterSuffix}_A4.pdf`
   );
