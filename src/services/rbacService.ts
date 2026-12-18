@@ -28,6 +28,7 @@ import {
   LessonPlanFileDoc,
   LessonPlanFileMeta,
   LessonPlanStatus,
+  ProxyAcceptanceStatus,
   ProxyLogEntry,
   ProxyLogStatus,
   SchoolClass,
@@ -543,6 +544,13 @@ export async function saveProxyLogToCloud(params: {
     assignedByName: (isNew ? cleanName : log.assignedByName || cleanName).slice(0, 100),
     assignedByRole: isNew ? actorRole : log.assignedByRole || actorRole,
     status: log.status,
+    ...(log.acceptanceStatus ? { acceptanceStatus: log.acceptanceStatus } : {}),
+    ...(log.acceptedAt !== undefined ? { acceptedAt: log.acceptedAt.slice(0, 40) } : {}),
+    ...(log.acceptanceNote !== undefined ? { acceptanceNote: log.acceptanceNote.slice(0, 200) } : {}),
+    ...(log.whatsappSentAt !== undefined ? { whatsappSentAt: log.whatsappSentAt.slice(0, 40) } : {}),
+    ...(typeof log.whatsappSentCount === 'number'
+      ? { whatsappSentCount: Math.max(0, Math.min(100, Math.round(log.whatsappSentCount))) }
+      : {}),
     ...(log.room ? { room: log.room.slice(0, 80) } : {}),
     ...(log.matchType ? { matchType: log.matchType } : {}),
     ...(log.matchReason ? { matchReason: log.matchReason.slice(0, 200) } : {}),
@@ -563,6 +571,11 @@ export async function saveProxyLogToCloud(params: {
           proxyTeacherId: basePayload.proxyTeacherId,
           proxyTeacherName: basePayload.proxyTeacherName,
           status: basePayload.status,
+          acceptanceStatus: basePayload.acceptanceStatus,
+          acceptedAt: basePayload.acceptedAt,
+          acceptanceNote: basePayload.acceptanceNote,
+          whatsappSentAt: basePayload.whatsappSentAt,
+          whatsappSentCount: basePayload.whatsappSentCount,
           matchType: basePayload.matchType,
           matchReason: basePayload.matchReason,
           overriddenWarning: basePayload.overriddenWarning,
@@ -604,6 +617,129 @@ export async function updateProxyLogStatusInCloud(params: {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+
+  await recordAuditLog({
+    action: 'proxy_updated',
+    targetSummary: params.summary,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    actorRole: params.actorRole,
+  });
+}
+
+export async function updateProxyAcceptanceInCloud(params: {
+  logId: string;
+  acceptanceStatus: ProxyAcceptanceStatus;
+  acceptedAt: string;
+  acceptanceNote?: string;
+  summary: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+}): Promise<void> {
+  const path = `proxy_logs/${params.logId}`;
+  try {
+    await updateDoc(
+      doc(db, 'proxy_logs', params.logId),
+      stripUndefined({
+        acceptanceStatus: params.acceptanceStatus,
+        acceptedAt: params.acceptedAt.slice(0, 40),
+        ...(params.acceptanceNote !== undefined
+          ? { acceptanceNote: params.acceptanceNote.slice(0, 200) }
+          : {}),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+
+  await recordAuditLog({
+    action: 'proxy_updated',
+    targetSummary: params.summary,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    actorRole: params.actorRole,
+  });
+}
+
+export async function updateProxyAcceptanceBatchInCloud(params: {
+  logIds: string[];
+  acceptanceStatus: ProxyAcceptanceStatus;
+  acceptedAt: string;
+  acceptanceNote?: string;
+  summary: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+}): Promise<void> {
+  const uniqueIds = Array.from(new Set(params.logIds)).filter(Boolean);
+  if (uniqueIds.length === 0) return;
+  if (uniqueIds.length === 1) {
+    await updateProxyAcceptanceInCloud({
+      logId: uniqueIds[0],
+      acceptanceStatus: params.acceptanceStatus,
+      acceptedAt: params.acceptedAt,
+      acceptanceNote: params.acceptanceNote,
+      summary: params.summary,
+      actorEmail: params.actorEmail,
+      actorName: params.actorName,
+      actorRole: params.actorRole,
+    });
+    return;
+  }
+
+  const patch = stripUndefined({
+    acceptanceStatus: params.acceptanceStatus,
+    acceptedAt: params.acceptedAt.slice(0, 40),
+    ...(params.acceptanceNote !== undefined
+      ? { acceptanceNote: params.acceptanceNote.slice(0, 200) }
+      : {}),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    const batch = writeBatch(db);
+    for (const id of uniqueIds) {
+      batch.update(doc(db, 'proxy_logs', id), patch);
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'proxy_logs');
+  }
+
+  await recordAuditLog({
+    action: 'proxy_updated',
+    targetSummary: params.summary,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    actorRole: params.actorRole,
+  });
+}
+
+export async function markProxyWhatsAppDispatchedInCloud(params: {
+  updates: { logId: string; sentCount: number }[];
+  sentAt: string;
+  summary: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: 'super_admin' | 'admin';
+}): Promise<void> {
+  if (params.updates.length === 0) return;
+  const cleanSentAt = params.sentAt.slice(0, 40);
+  try {
+    const batch = writeBatch(db);
+    for (const item of params.updates) {
+      batch.update(doc(db, 'proxy_logs', item.logId), {
+        whatsappSentAt: cleanSentAt,
+        whatsappSentCount: Math.max(1, Math.min(100, Math.round(item.sentCount))),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'proxy_logs');
   }
 
   await recordAuditLog({

@@ -69,6 +69,7 @@ interface WhatsAppNoticeModalProps {
   initialNextRegularClassLabel?: string | null;
   initialTeacherId?: string;
   onSaveTemplates?: (cleanedTemplates: WhatsAppMessageTemplates) => void;
+  onMarkDispatched?: (logIds: string[], summary: string) => Promise<void> | void;
 }
 
 export const WhatsAppNoticeModal: React.FC<WhatsAppNoticeModalProps> = ({
@@ -89,6 +90,7 @@ export const WhatsAppNoticeModal: React.FC<WhatsAppNoticeModalProps> = ({
   initialNextRegularClassLabel = null,
   initialTeacherId,
   onSaveTemplates,
+  onMarkDispatched,
 }) => {
   const { isMobileView } = useViewMode();
   const todayStr = useMemo(() => getLocalDateStr(), []);
@@ -448,6 +450,33 @@ export const WhatsAppNoticeModal: React.FC<WhatsAppNoticeModalProps> = ({
     setNewContactPhone('');
     setNewContactClassId('');
     setIsAddingContact(false);
+  };
+
+  const targetedSavedLogIds = useMemo(() => {
+    if (noticeMode !== 'substitution') return [];
+    return activeSubstitutionItems
+      .filter(item => {
+        if (!item.isSavedLog) return false;
+        if (audience === 'teachers' && selectedSubTeacherId !== 'all') {
+          return item.substituteTeacherId === selectedSubTeacherId;
+        }
+        return true;
+      })
+      .map(item => item.id);
+  }, [noticeMode, audience, activeSubstitutionItems, selectedSubTeacherId]);
+
+  const recordDispatchIfApplicable = () => {
+    if (!onMarkDispatched || targetedSavedLogIds.length === 0) return;
+    const targetName =
+      audience === 'teachers' && selectedSubTeacherId !== 'all'
+        ? teacherMap.get(selectedSubTeacherId)?.name || 'Teacher'
+        : audience === 'guardians'
+        ? 'অভিভাবক'
+        : 'স্টাফ গ্রুপ';
+    void onMarkDispatched(
+      targetedSavedLogIds,
+      `WhatsApp ডিসপ্যাচ (${selectedDate}): ${targetName} (${targetedSavedLogIds.length}টি)`
+    );
   };
 
   const handleDeleteGuardianContact = (id: string) => {
@@ -1138,7 +1167,10 @@ export const WhatsAppNoticeModal: React.FC<WhatsAppNoticeModalProps> = ({
 
             <button
               type="button"
-              onClick={() => void handleCopyMessage()}
+              onClick={() => {
+                recordDispatchIfApplicable();
+                void handleCopyMessage();
+              }}
               className="min-h-[40px] px-4 py-2 rounded-xl border border-[#bfd5cc] dark:border-emerald-800 bg-[#eef5f2] dark:bg-emerald-950/60 text-[#145343] dark:text-emerald-300 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copiedMessage ? (
@@ -1158,6 +1190,7 @@ export const WhatsAppNoticeModal: React.FC<WhatsAppNoticeModalProps> = ({
               href={whatsappLaunchUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={recordDispatchIfApplicable}
               className="min-h-[40px] px-5 py-2 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-extrabold flex items-center gap-2 shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
               <MessageCircle className="w-4 h-4" />

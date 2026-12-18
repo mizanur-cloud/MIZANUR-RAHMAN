@@ -18,6 +18,7 @@ import {
   LessonPlanEntry,
   LessonPlanFileMeta,
   LessonPlanStatus,
+  ProxyAcceptanceStatus,
   ProxyLogEntry,
   ProxyLogStatus,
   RoutineConflict,
@@ -89,7 +90,9 @@ import {
   subscribeProxyLogs,
   subscribePublishedRoutine,
   subscribeStaffContacts,
+  markProxyWhatsAppDispatchedInCloud,
   updateLessonPlanStatusInCloud,
+  updateProxyAcceptanceBatchInCloud,
   updateProxyLogStatusInCloud,
   uploadLessonPlanFileToCloud,
 } from './services/rbacService';
@@ -109,18 +112,14 @@ import {
 import {
   AGRICULTURE_ROOM,
   areParallelSubjects,
-  getCombinedHinduRoom,
-  getEffectiveSubjectFixedPeriods,
-  getMaxReligionConcurrentSections,
   isAgricultureSubject,
   isHinduReligionRoom,
   isHinduReligionSubject,
   isPlayOrNursery,
-  isReligionSubject,
   isSubjectSelectedForSection,
-  isTeacherBlockedAtSlot,
 } from './services/parallelSubjects';
 import { isSlotDismissed } from './services/scheduleTiers';
+import { validateSectionSlotSwap } from './services/slotSwapValidator';
 
 // Components
 import { AmbientCrestBackground } from './components/AmbientCrestBackground';
@@ -1075,162 +1074,20 @@ export default function App() {
     const cls = data.classes.find(c => c.id === classId);
     if (!cls) return { ok: false, reason: 'শ্রেণি পাওয়া যায়নি।' };
 
-    if (
-      isSlotDismissed(cls, dayA, periodA, sectionId, data.settings.workingDays) ||
-      isSlotDismissed(cls, dayB, periodB, sectionId, data.settings.workingDays)
-    ) {
-      return { ok: false, reason: 'ছুটির পিরিয়ডে ক্লাস বদল করা যাবে না।' };
-    }
-
-    const slotAEntries = data.entries.filter(
-      e => e.classId === classId && e.sectionId === sectionId && e.day === dayA && e.periodIndex === periodA
-    );
-    const slotBEntries = data.entries.filter(
-      e => e.classId === classId && e.sectionId === sectionId && e.day === dayB && e.periodIndex === periodB
-    );
-
-    if (slotAEntries.length === 0 && slotBEntries.length === 0) {
-      return { ok: false, reason: 'দুটি স্লটই বর্তমানে খালি।' };
-    }
-
-    const isPlayNur = isPlayOrNursery(cls);
-    const teacherMap = new Map(data.teachers.map(t => [t.id, t]));
-    const classMap = new Map(data.classes.map(c => [c.id, c]));
-    const subjectMap = new Map(data.subjects.map(s => [s.id, s]));
-
-    const checkMove = (
-      moving: TimetableEntry[],
-      targetDay: DayOfWeek,
-      targetPeriod: number,
-      leavingFromTargetSlot: TimetableEntry[]
-    ): string | null => {
-      const leavingIds = new Set(leavingFromTargetSlot.map(e => e.id));
-      for (const entry of moving) {
-        // Strict same-day rule for KG - Class 10: cannot swap across days if same subject already exists on targetDay
-        if (!isPlayNur && entry.day !== targetDay) {
-          const sameDayDuplicate = data.entries.find(
-            other =>
-              other.classId === classId &&
-              other.sectionId === sectionId &&
-              other.day === targetDay &&
-              other.subjectId === entry.subjectId &&
-              !leavingIds.has(other.id)
-          );
-          if (sameDayDuplicate) {
-            const subName = subjectMap.get(entry.subjectId)?.name || 'এই বিষয়';
-            return `${targetDay} দিনে "${subName}" ক্লাস ইতোমধ্যেই রয়েছে — একই দিনে একটি বিষয় একবারের বেশি রাখা যাবে না।`;
-          }
-        }
-
-        const allowedFixedPeriods = getEffectiveSubjectFixedPeriods(
-          cls,
-          sectionId,
-          entry.subjectId,
-          data.subjects
-        );
-        if (allowedFixedPeriods && allowedFixedPeriods.length > 0 && !allowedFixedPeriods.includes(targetPeriod)) {
-          const subName = subjectMap.get(entry.subjectId)?.name || 'এই বিষয়';
-          return `"${subName}" বিষয়টি শুধুমাত্র নির্ধারিত পিরিয়ডে (${allowedFixedPeriods.map(p => `P${p}`).join(', ')}) রাখা যাবে — P${targetPeriod}-এ বদল করা সম্ভব নয়।`;
-        }
-
-        const isHinduCombined =
-          isHinduReligionSubject(entry.subjectId, data.subjects) &&
-          isHinduReligionRoom(entry.room || getCombinedHinduRoom(data.settings), data.settings);
-        const maxRelConcurrent = getMaxReligionConcurrentSections(data.settings);
-
-        if (entry.teacherId) {
-          const teacherObj = teacherMap.get(entry.teacherId);
-          if (teacherObj && isTeacherBlockedAtSlot(teacherObj, targetDay, targetPeriod)) {
-            return `${teacherObj.name}-এর জন্য ${targetDay} (P${targetPeriod}) বন্ধ/অবসর পিরিয়ড হিসেবে নির্ধারিত রয়েছে।`;
-          }
-
-          const teacherCollisions = data.entries.filter(
-            other =>
-              !(other.classId === classId && other.sectionId === sectionId) &&
-              other.day === targetDay &&
-              other.periodIndex === targetPeriod &&
-              other.teacherId === entry.teacherId
-          );
-          if (teacherCollisions.length > 0) {
-            const allCombinedHindu =
-              isHinduCombined &&
-              teacherCollisions.every(
-                o =>
-                  isHinduReligionSubject(o.subjectId, data.subjects) &&
-                  isHinduReligionRoom(o.room, data.settings)
-              );
-            const relSectionsAtSlot = new Set(
-              data.entries
-                .filter(
-                  o =>
-                    !(o.classId === classId && o.sectionId === sectionId) &&
-                    o.day === targetDay &&
-                    o.periodIndex === targetPeriod &&
-                    isReligionSubject(o.subjectId, data.subjects)
-                )
-                .map(o => `${o.classId}_${o.sectionId}`)
-            );
-            if (!allCombinedHindu || relSectionsAtSlot.size >= maxRelConcurrent) {
-              const tName = teacherMap.get(entry.teacherId)?.name || 'Teacher';
-              const otherCls = classMap.get(teacherCollisions[0].classId)?.name || 'অন্য শ্রেণি';
-              return `${tName} ঐ সময়ে (${targetDay}, P${targetPeriod}) ${otherCls}-এ ব্যস্ত আছেন।`;
-            }
-          }
-        }
-
-        if (isReligionSubject(entry.subjectId, data.subjects)) {
-          const relSectionsAtSlot = new Set(
-            data.entries
-              .filter(
-                o =>
-                  !(o.classId === classId && o.sectionId === sectionId) &&
-                  o.day === targetDay &&
-                  o.periodIndex === targetPeriod &&
-                  isReligionSubject(o.subjectId, data.subjects)
-              )
-              .map(o => `${o.classId}_${o.sectionId}`)
-          );
-          if (relSectionsAtSlot.size >= maxRelConcurrent) {
-            return `${targetDay} (P${targetPeriod}) স্লটে সর্বোচ্চ ${maxRelConcurrent}টি সেকশনের সম্মিলিত ধর্ম ক্লাস পূর্ণ হয়ে গেছে।`;
-          }
-        }
-
-        const usesAgricultureRoom =
-          entry.room === AGRICULTURE_ROOM || isAgricultureSubject(entry.subjectId, data.subjects);
-        if (usesAgricultureRoom) {
-          const roomCollision = data.entries.find(
-            other =>
-              !(other.classId === classId && other.sectionId === sectionId) &&
-              other.day === targetDay &&
-              other.periodIndex === targetPeriod &&
-              (other.room === AGRICULTURE_ROOM || isAgricultureSubject(other.subjectId, data.subjects))
-          );
-          if (roomCollision) {
-            const otherCls = classMap.get(roomCollision.classId)?.name || 'অন্য শ্রেণি';
-            return `${AGRICULTURE_ROOM} ঐ সময়ে (${targetDay}, P${targetPeriod}) ${otherCls}-এর জন্য নির্ধারিত।`;
-          }
-        } else if (entry.room && !isHinduCombined) {
-          const normTargetRoom = entry.room.trim().toLowerCase();
-          const roomCollision = data.entries.find(
-            other =>
-              !(other.classId === classId && other.sectionId === sectionId) &&
-              other.day === targetDay &&
-              other.periodIndex === targetPeriod &&
-              (other.room || '').trim().toLowerCase() === normTargetRoom
-          );
-          if (roomCollision) {
-            const otherCls = classMap.get(roomCollision.classId)?.name || 'অন্য শ্রেণি';
-            return `রুম "${entry.room}" ঐ সময়ে (${targetDay}, P${targetPeriod}) ${otherCls}-এ ব্যবহৃত হচ্ছে।`;
-          }
-        }
-      }
-      return null;
-    };
-
-    const errA = checkMove(slotAEntries, dayB, periodB, slotBEntries);
-    if (errA) return { ok: false, reason: errA };
-    const errB = checkMove(slotBEntries, dayA, periodA, slotAEntries);
-    if (errB) return { ok: false, reason: errB };
+    const validation = validateSectionSlotSwap({
+      classes: data.classes,
+      teachers: data.teachers,
+      subjects: data.subjects,
+      settings: data.settings,
+      entries: data.entries,
+      classId,
+      sectionId,
+      dayA,
+      periodA,
+      dayB,
+      periodB,
+    });
+    if (!validation.ok) return validation;
 
     commitData(
       prev => {
@@ -2072,6 +1929,99 @@ export default function App() {
     } catch (err) {
       console.error('Failed to update proxy status:', err);
       showNotice('প্রক্সি স্ট্যাটাস ক্লাউডে আপডেট করতে সমস্যা হয়েছে।');
+    }
+  };
+
+  const handleUpdateProxyAcceptance = async (
+    logIds: string | string[],
+    acceptanceStatus: ProxyAcceptanceStatus,
+    summary: string,
+    acceptanceNote?: string
+  ) => {
+    if (!canEdit || !email) {
+      showNotice('অনুমতি নেই: প্রক্সি সম্মতি স্ট্যাটাস পরিবর্তন করতে পারবেন না।');
+      return;
+    }
+    const ids = Array.from(new Set(Array.isArray(logIds) ? logIds : [logIds])).filter(Boolean);
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const nowIso = new Date().toISOString();
+    setProxyLogs(prev => {
+      const next = prev.map(p =>
+        idSet.has(p.id)
+          ? {
+              ...p,
+              acceptanceStatus,
+              acceptedAt: nowIso,
+              ...(acceptanceNote !== undefined ? { acceptanceNote } : {}),
+              updatedAt: nowIso,
+            }
+          : p
+      );
+      saveStoredProxyLogs(next);
+      return next;
+    });
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await updateProxyAcceptanceBatchInCloud({
+        logIds: ids,
+        acceptanceStatus,
+        acceptedAt: nowIso,
+        acceptanceNote,
+        summary,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+      });
+      const label =
+        acceptanceStatus === 'accepted'
+          ? 'সম্মত (Accepted)'
+          : acceptanceStatus === 'declined'
+          ? 'অসম্মত (Declined)'
+          : 'অপেক্ষমাণ (Pending)';
+      showNotice(`প্রক্সি সম্মতি আপডেট: ${label}`);
+    } catch (err) {
+      console.error('Failed to update proxy acceptance:', err);
+      showNotice('প্রক্সি সম্মতি ক্লাউডে সংরক্ষণ করতে সমস্যা হয়েছে।');
+    }
+  };
+
+  const handleMarkProxyWhatsAppDispatched = async (logIds: string[], summary: string) => {
+    if (!canEdit || !email || logIds.length === 0) return;
+    const uniqueIds = Array.from(new Set(logIds));
+    const idSet = new Set(uniqueIds);
+    const nowIso = new Date().toISOString();
+    const updates: { logId: string; sentCount: number }[] = [];
+
+    setProxyLogs(prev => {
+      const next = prev.map(p => {
+        if (!idSet.has(p.id)) return p;
+        const nextCount = Math.min(100, (p.whatsappSentCount || 0) + 1);
+        updates.push({ logId: p.id, sentCount: nextCount });
+        return {
+          ...p,
+          whatsappSentAt: nowIso,
+          whatsappSentCount: nextCount,
+          updatedAt: nowIso,
+        };
+      });
+      saveStoredProxyLogs(next);
+      return next;
+    });
+
+    if (updates.length === 0) return;
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    try {
+      await markProxyWhatsAppDispatchedInCloud({
+        updates,
+        sentAt: nowIso,
+        summary,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+      });
+    } catch (err) {
+      console.error('Failed to record WhatsApp dispatch:', err);
     }
   };
 
@@ -3205,6 +3155,8 @@ export default function App() {
                   onSaveProxyLog={handleSaveProxyLog}
                   onSaveMultipleProxyLogs={handleSaveMultipleProxyLogs}
                   onUpdateProxyStatus={handleUpdateProxyStatus}
+                  onUpdateProxyAcceptance={handleUpdateProxyAcceptance}
+                  onMarkProxyWhatsAppDispatched={handleMarkProxyWhatsAppDispatched}
                   onDeleteProxyLog={handleDeleteProxyLog}
                   onSaveDailyAbsences={handleSaveDailyAbsences}
                   actorEmail={email || undefined}

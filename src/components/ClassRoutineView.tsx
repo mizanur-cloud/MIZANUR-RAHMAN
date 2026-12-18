@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   DayOfWeek,
   PeriodTiming,
@@ -31,6 +32,7 @@ import {
   MapPin,
   Check,
   UserCheck,
+  GripVertical,
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
 import { BENGALI_DAY_NAMES, isSlotDismissed, getTierBadgeInfo } from '../services/scheduleTiers';
@@ -39,6 +41,7 @@ import { exportSectionDocx } from '../services/exportDocx';
 import { exportSectionPdf } from '../services/exportPdf';
 import { AppState } from '../services/storage';
 import { sortClassRequirementsForClass } from '../services/subjectCatalogNormalizer';
+import { validateSectionSlotSwap } from '../services/slotSwapValidator';
 import {
   getEffectiveSectionRequirements,
   getEffectiveSubjectFixedPeriods,
@@ -135,6 +138,8 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
   const [isSwapMode, setIsSwapMode] = useState(false);
   const [swapSource, setSwapSource] = useState<{ day: DayOfWeek; periodIndex: number } | null>(null);
   const [swapError, setSwapError] = useState<string | null>(null);
+  const [dragSource, setDragSource] = useState<{ day: DayOfWeek; periodIndex: number } | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<{ day: DayOfWeek; periodIndex: number } | null>(null);
   const [showSectionSubjectPicker, setShowSectionSubjectPicker] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
   const [isEditingRoom, setIsEditingRoom] = useState(false);
@@ -150,6 +155,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
   });
   const [now, setNow] = useState<Date>(() => new Date());
   const touchStartXRef = useRef<number | null>(null);
+  const lastDragEndTimeRef = useRef<number>(0);
 
   const selectedClassTeacher = selectedSection?.classTeacherId
     ? teacherMap.get(selectedSection.classTeacherId)
@@ -311,6 +317,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
 
   const handleSlotClick = (day: DayOfWeek, periodIndex: number) => {
     if (!selectedClass || !selectedSection) return;
+    if (Date.now() - lastDragEndTimeRef.current < 180) return;
 
     if (!isSwapMode) {
       onOpenEditSlot(selectedClass.id, selectedSection.id, day, periodIndex);
@@ -345,7 +352,148 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
     }
   };
 
+  const effectiveSettings = settings || fullAppState.settings;
+
+  const dragPreviewBySlot = useMemo(() => {
+    const map = new Map<string, { ok: boolean; reason?: string }>();
+    if (!dragSource || !selectedClass || !selectedSection) return map;
+    for (const day of workingDays) {
+      for (const period of allDisplayPeriods) {
+        if (period.isBreak || period.isLocked) continue;
+        if (isSlotDismissed(selectedClass, day, period.periodIndex, selectedSection.id, workingDays)) {
+          continue;
+        }
+        if (dragSource.day === day && dragSource.periodIndex === period.periodIndex) continue;
+        map.set(
+          `${day}_${period.periodIndex}`,
+          validateSectionSlotSwap({
+            classes,
+            teachers,
+            subjects,
+            settings: effectiveSettings,
+            entries,
+            classId: selectedClass.id,
+            sectionId: selectedSection.id,
+            dayA: dragSource.day,
+            periodA: dragSource.periodIndex,
+            dayB: day,
+            periodB: period.periodIndex,
+          })
+        );
+      }
+    }
+    return map;
+  }, [
+    dragSource,
+    selectedClass,
+    selectedSection,
+    workingDays,
+    allDisplayPeriods,
+    classes,
+    teachers,
+    subjects,
+    effectiveSettings,
+    entries,
+  ]);
+
+  useEffect(() => {
+    setDragSource(null);
+    setDragOverTarget(null);
+  }, [selectedClass?.id, selectedSection?.id]);
+
+  useEffect(() => {
+    if (!dragSource && !isSwapMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDragSource(null);
+        setDragOverTarget(null);
+        setSwapSource(null);
+        setIsSwapMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dragSource, isSwapMode]);
+
+  const handleCellDragStart = (
+    e: React.DragEvent<HTMLDivElement>,
+    day: DayOfWeek,
+    periodIndex: number
+  ) => {
+    if (readOnly || isSwapMode) {
+      e.preventDefault();
+      return;
+    }
+    setSwapError(null);
+    setDragSource({ day, periodIndex });
+    setDragOverTarget(null);
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData('text/plain', `${day}_${periodIndex}`);
+    } catch {
+      // Some browsers restrict setData in synthetic drags
+    }
+  };
+
+  const handleCellDragOver = (
+    e: React.DragEvent<HTMLTableCellElement>,
+    day: DayOfWeek,
+    periodIndex: number
+  ) => {
+    if (!dragSource || readOnly) return;
+    if (dragSource.day === day && dragSource.periodIndex === periodIndex) return;
+    e.preventDefault();
+    const preview = dragPreviewBySlot.get(`${day}_${periodIndex}`);
+    e.dataTransfer.dropEffect = preview?.ok ? 'move' : 'none';
+    if (dragOverTarget?.day !== day || dragOverTarget?.periodIndex !== periodIndex) {
+      setDragOverTarget({ day, periodIndex });
+    }
+  };
+
+  const handleCellDrop = (
+    e: React.DragEvent<HTMLTableCellElement>,
+    day: DayOfWeek,
+    periodIndex: number
+  ) => {
+    e.preventDefault();
+    if (!dragSource || !selectedClass || !selectedSection || readOnly) {
+      setDragSource(null);
+      setDragOverTarget(null);
+      return;
+    }
+    lastDragEndTimeRef.current = Date.now();
+    const source = dragSource;
+    setDragSource(null);
+    setDragOverTarget(null);
+
+    if (source.day === day && source.periodIndex === periodIndex) return;
+
+    const res = onSwapSectionSlots(
+      selectedClass.id,
+      selectedSection.id,
+      source.day,
+      source.periodIndex,
+      day,
+      periodIndex
+    );
+    if (!res.ok) {
+      setSwapError(res.reason || 'এই দুই পিরিয়ডের মধ্যে অদলবদল করা সম্ভব নয়।');
+    } else {
+      setSwapError(null);
+    }
+  };
+
+  const handleCellDragEnd = () => {
+    lastDragEndTimeRef.current = Date.now();
+    setDragSource(null);
+    setDragOverTarget(null);
+  };
+
+  const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34 };
+  const SLOT_EASE = [0.16, 1, 0.3, 1] as const;
+
   return (
+    <MotionConfig reducedMotion="user">
     <div className={isMobileView ? 'space-y-3.5' : 'space-y-5'}>
       {isMobileView ? (
         /* Compact Mobile Unified Class + Section & Action Header */
@@ -366,15 +514,22 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                     setSwapSource(null);
                     setSwapError(null);
                   }}
-                  className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  className={`relative min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-[#145343] text-white'
+                      ? 'text-white'
                       : 'text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <span>{c.name}</span>
+                  {isSelected && (
+                    <motion.span
+                      layoutId="class-chip-active-mobile"
+                      transition={TAB_SPRING}
+                      className="absolute inset-0 bg-[#145343] rounded-xl"
+                    />
+                  )}
+                  <span className="relative z-10">{c.name}</span>
                   <span
-                    className={`font-mono text-[10px] tabular-nums ${
+                    className={`relative z-10 font-mono text-[10px] tabular-nums ${
                       isSelected ? 'text-emerald-200' : 'text-stone-400 dark:text-slate-500'
                     }`}
                   >
@@ -402,14 +557,21 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                     setSwapSource(null);
                     setSwapError(null);
                   }}
-                  className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  className={`relative min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-[#145343] text-white'
+                      ? 'text-white'
                       : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300'
                   }`}
                 >
-                  <span>{sec.name}</span>
-                  <span className={`font-mono text-[10px] tabular-nums ${isSelected ? 'text-emerald-200' : 'text-stone-400'}`}>
+                  {isSelected && (
+                    <motion.span
+                      layoutId="section-chip-active-mobile"
+                      transition={TAB_SPRING}
+                      className="absolute inset-0 bg-[#145343] rounded-lg"
+                    />
+                  )}
+                  <span className="relative z-10">{sec.name}</span>
+                  <span className={`relative z-10 font-mono text-[10px] tabular-nums ${isSelected ? 'text-emerald-200' : 'text-stone-400'}`}>
                     {secCount}
                   </span>
                 </button>
@@ -696,15 +858,22 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                       setSwapSource(null);
                       setSwapError(null);
                     }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
                       isSelected
-                        ? 'bg-[#145343] text-white font-semibold'
+                        ? 'text-white font-semibold'
                         : 'text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700/70'
                     }`}
                   >
-                    <span>{c.name}</span>
+                    {isSelected && (
+                      <motion.span
+                        layoutId="class-chip-active-desktop"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-[#145343] rounded-lg"
+                      />
+                    )}
+                    <span className="relative z-10">{c.name}</span>
                     <span
-                      className={`font-mono text-[10px] tabular-nums ${
+                      className={`relative z-10 font-mono text-[10px] tabular-nums ${
                         isSelected ? 'text-emerald-200' : 'text-stone-400 dark:text-slate-500'
                       }`}
                     >
@@ -737,20 +906,27 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                         setSwapSource(null);
                         setSwapError(null);
                       }}
-                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-2 ${
+                      className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-2 cursor-pointer ${
                         isSelected
-                          ? 'bg-[#145343] text-white'
+                          ? 'text-white'
                           : 'bg-[#f7f5f0] dark:bg-slate-800 text-stone-700 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
                       }`}
                     >
-                      <span>{sec.name}</span>
+                      {isSelected && (
+                        <motion.span
+                          layoutId="section-chip-active-desktop"
+                          transition={TAB_SPRING}
+                          className="absolute inset-0 bg-[#145343] rounded-lg"
+                        />
+                      )}
+                      <span className="relative z-10">{sec.name}</span>
                       {sec.roomNumber && (
-                        <span className="text-[10px] opacity-80 font-normal">
+                        <span className="relative z-10 text-[10px] opacity-80 font-normal">
                           [{sec.roomNumber}]
                         </span>
                       )}
                       <span
-                        className={`font-mono text-[10px] tabular-nums ${
+                        className={`relative z-10 font-mono text-[10px] tabular-nums ${
                           isSelected ? 'text-emerald-100' : 'text-stone-500 dark:text-slate-400'
                         }`}
                       >
@@ -1011,6 +1187,12 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-3">
+                {!readOnly && (
+                  <span className="no-print hidden xl:inline-flex items-center gap-1 text-[11px] font-medium text-[#145343] dark:text-emerald-400">
+                    <GripVertical className="w-3 h-3" />
+                    <span>কার্ড টেনে বদল করুন</span>
+                  </span>
+                )}
                 <span>
                   Weekly Periods:{' '}
                   <strong className="font-mono text-slate-900 dark:text-white tabular-nums">
@@ -1031,6 +1213,51 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
             </div>
           </div>
         </>
+      )}
+
+      {/* Drag & Drop Live Conflict Preview Banner */}
+      {!readOnly && dragSource && (
+        (() => {
+          const hoveredPreview = dragOverTarget
+            ? dragPreviewBySlot.get(`${dragOverTarget.day}_${dragOverTarget.periodIndex}`)
+            : undefined;
+          const isBlocked = Boolean(hoveredPreview && !hoveredPreview.ok);
+          const isValid = Boolean(hoveredPreview?.ok);
+          return (
+            <div
+              className={`no-print rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs border transition-colors ${
+                isBlocked
+                  ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                  : isValid
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                  : 'bg-[#eef5f2] dark:bg-emerald-950/35 border-[#bfd5cc] dark:border-emerald-800 text-[#145343] dark:text-emerald-200'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <GripVertical className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {isBlocked && hoveredPreview?.reason ? (
+                    <>
+                      <strong>বদল সম্ভব নয়:</strong> {hoveredPreview.reason}
+                    </>
+                  ) : isValid && dragOverTarget ? (
+                    <>
+                      <strong>প্রস্তুত:</strong> {dragSource.day} P{dragSource.periodIndex} ↔{' '}
+                      {dragOverTarget.day} P{dragOverTarget.periodIndex} (ছেড়ে দিলে সাথে সাথে বদল হবে)
+                    </>
+                  ) : (
+                    <>
+                      <strong>টেনে আনুন (Drag & Drop):</strong> {dragSource.day} · P{dragSource.periodIndex} — সবুজ চিহ্নিত যেকোনো খালি বা ক্লাস স্লটে ছেড়ে দিন।
+                    </>
+                  )}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold opacity-75 shrink-0 hidden sm:inline">
+                Esc চেপে বাতিল করুন
+              </span>
+            </div>
+          );
+        })()
       )}
 
       {/* Interactive Swap Mode Guide / Validation Banner */}
@@ -1164,26 +1391,40 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileFormat('cards')}
-                className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
+                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
                   mobileFormat === 'cards'
-                    ? 'bg-white dark:bg-slate-700 text-[#145343] dark:text-emerald-300 shadow-2xs'
+                    ? 'text-[#145343] dark:text-emerald-300'
                     : 'text-stone-600 dark:text-slate-400'
                 }`}
               >
-                <LayoutList className="w-3.5 h-3.5" />
-                <span>টাইমলাইন</span>
+                {mobileFormat === 'cards' && (
+                  <motion.span
+                    layoutId="class-mobile-format-thumb"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                  />
+                )}
+                <LayoutList className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">টাইমলাইন</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMobileFormat('grid')}
-                className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
+                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
                   mobileFormat === 'grid'
-                    ? 'bg-white dark:bg-slate-700 text-[#145343] dark:text-emerald-300 shadow-2xs'
+                    ? 'text-[#145343] dark:text-emerald-300'
                     : 'text-stone-600 dark:text-slate-400'
                 }`}
               >
-                <Grid3X3 className="w-3.5 h-3.5" />
-                <span>পূর্ণ গ্রিড</span>
+                {mobileFormat === 'grid' && (
+                  <motion.span
+                    layoutId="class-mobile-format-thumb"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                  />
+                )}
+                <Grid3X3 className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">পূর্ণ গ্রিড</span>
               </button>
             </div>
           </div>
@@ -1241,13 +1482,20 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                     key={day}
                     type="button"
                     onClick={() => setMobileDay(day)}
-                    className={`min-h-[36px] flex-1 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                    className={`relative min-h-[36px] flex-1 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
                       active
-                        ? 'bg-[#145343] text-white'
+                        ? 'text-white'
                         : 'bg-[#f7f5f0] dark:bg-slate-800 text-stone-700 dark:text-slate-300'
                     }`}
                   >
-                    {shortBn}
+                    {active && (
+                      <motion.span
+                        layoutId="class-mobile-day-active"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-[#145343] rounded-xl"
+                      />
+                    )}
+                    <span className="relative z-10">{shortBn}</span>
                   </button>
                 );
               })}
@@ -1255,8 +1503,16 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           </div>
 
           {/* Vertical Agenda Timeline */}
-          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
-            {allDisplayPeriods.map(period => {
+          <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${selectedClass?.id}_${selectedSection?.id}_${activeMobileDay}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden"
+          >
+            {allDisplayPeriods.map((period, pIdx) => {
               const isBreak = period.isBreak || period.isLocked;
               const isDismissed = selectedClass
                 ? isSlotDismissed(selectedClass, activeMobileDay, period.periodIndex, selectedSectionId, workingDays)
@@ -1265,11 +1521,15 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                 liveStatus.isWorkingDay &&
                 activeMobileDay === liveStatus.todayEnum &&
                 liveStatus.currentWindow?.period.periodIndex === period.periodIndex;
+              const slotDelay = Math.min(0.16, pIdx * 0.02);
 
               if (isBreak) {
                 return (
-                  <div
+                  <motion.div
                     key={period.periodIndex}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
                     className={`px-3.5 py-3 flex items-center gap-3 ${
                       isLivePeriod
                         ? 'bg-amber-100/70 dark:bg-amber-950/40'
@@ -1289,14 +1549,17 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                         {isLivePeriod ? 'চলমান বিরতি' : 'বিরতি'}
                       </span>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               }
 
               if (isDismissed) {
                 return (
-                  <div
+                  <motion.div
                     key={period.periodIndex}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
                     className="px-3.5 py-3 bg-stone-50/70 dark:bg-slate-900/40 flex items-center gap-3 text-stone-400 dark:text-slate-500"
                   >
                     <div className="w-16 shrink-0 font-mono tabular-nums">
@@ -1308,7 +1571,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                       <span className="text-xs font-semibold">{period.label}</span>
                       <span className="text-xs">ছুটি (Class Off)</span>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               }
 
@@ -1319,8 +1582,11 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               const primaryColor = slotEntries[0] ? subjectMap.get(slotEntries[0].subjectId)?.color || '#145343' : undefined;
 
               return (
-                <div
+                <motion.div
                   key={period.periodIndex}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
                   onClick={() => handleSlotClick(activeMobileDay, period.periodIndex)}
                   className={`px-3.5 py-3.5 flex items-center gap-3 transition-colors ${
                     readOnly ? '' : 'cursor-pointer active:bg-stone-50 dark:active:bg-slate-800/60'
@@ -1412,14 +1678,23 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                       </div>
                     )}
                   </div>
-                </div>
+                </motion.div>
               );
             })}
-          </div>
+          </motion.div>
+          </AnimatePresence>
         </div>
       ) : (
       /* Desktop Weekly Timetable Grid */
-      <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={`${selectedClass?.id}_${selectedSection?.id}_grid`}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.11 }}
+        className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse table-fixed">
             <thead>
@@ -1450,17 +1725,18 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {workingDays.map(day => (
+              {workingDays.map((day, dIdx) => (
                 <tr key={day} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
                   <td className="py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800">
                     {day}
                   </td>
 
-                  {allDisplayPeriods.map(period => {
+                  {allDisplayPeriods.map((period, pIdx) => {
                     const isBreak = period.isBreak || period.isLocked;
                     const isDismissed = selectedClass
                       ? isSlotDismissed(selectedClass, day, period.periodIndex, selectedSectionId, workingDays)
                       : false;
+                    const slotDelay = Math.min(0.17, dIdx * 0.016 + pIdx * 0.01);
 
                     if (isBreak) {
                       return (
@@ -1468,12 +1744,17 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                           key={period.periodIndex}
                           className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20"
                         >
-                          <div className="h-14 rounded-lg border border-dashed border-amber-200 dark:border-amber-800/60 flex flex-col items-center justify-center text-amber-700 dark:text-amber-300 cursor-not-allowed select-none">
+                          <motion.div
+                            initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            transition={{ duration: 0.16, delay: slotDelay, ease: SLOT_EASE }}
+                            className="h-14 rounded-lg border border-dashed border-amber-200 dark:border-amber-800/60 flex flex-col items-center justify-center text-amber-700 dark:text-amber-300 cursor-not-allowed select-none"
+                          >
                             <span className="text-[11px] font-bold">☕ টিফিন বিরতি</span>
                             <span className="text-[9px] text-amber-600/80 dark:text-amber-400/80 font-medium">
                               লক 🔒
                             </span>
-                          </div>
+                          </motion.div>
                         </td>
                       );
                     }
@@ -1484,10 +1765,15 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                           key={period.periodIndex}
                           className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30"
                         >
-                          <div className="h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-slate-400 select-none">
+                          <motion.div
+                            initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            transition={{ duration: 0.16, delay: slotDelay, ease: SLOT_EASE }}
+                            className="h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-slate-400 select-none"
+                          >
                             <span className="text-[11px] font-semibold">🏠 ছুটি</span>
                             <span className="text-[9px] text-slate-400 font-normal">Class Off</span>
-                          </div>
+                          </motion.div>
                         </td>
                       );
                     }
@@ -1497,10 +1783,30 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
 
                     const isSelectedSwapSource =
                       isSwapMode && swapSource?.day === day && swapSource?.periodIndex === period.periodIndex;
+                    const isDragSourceCell =
+                      dragSource?.day === day && dragSource?.periodIndex === period.periodIndex;
+                    const isDragOverCell =
+                      dragOverTarget?.day === day && dragOverTarget?.periodIndex === period.periodIndex;
+                    const dragPreview = dragSource
+                      ? dragPreviewBySlot.get(`${day}_${period.periodIndex}`)
+                      : undefined;
+                    const isDropValid = Boolean(dragSource && dragPreview?.ok);
+                    const isDropBlocked = Boolean(dragSource && dragPreview && !dragPreview.ok);
+                    const canDragThisSlot = !readOnly && !isSwapMode && slotEntries.length > 0;
 
                     return (
                       <td
                         key={period.periodIndex}
+                        onDragEnter={e => handleCellDragOver(e, day, period.periodIndex)}
+                        onDragOver={e => handleCellDragOver(e, day, period.periodIndex)}
+                        onDragLeave={e => {
+                          const related = e.relatedTarget as Node | null;
+                          if (related && e.currentTarget.contains(related)) return;
+                          if (dragOverTarget?.day === day && dragOverTarget?.periodIndex === period.periodIndex) {
+                            setDragOverTarget(null);
+                          }
+                        }}
+                        onDrop={e => handleCellDrop(e, day, period.periodIndex)}
                         className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                       >
                         {slotEntries.length === 1 ? (
@@ -1511,11 +1817,42 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                             const hasConflict = conflictEntryIds.has(entry.id);
                             return (
                               <div
+                                draggable={canDragThisSlot}
+                                onDragStart={e => handleCellDragStart(e, day, period.periodIndex)}
+                                onDragEnd={handleCellDragEnd}
+                                title={
+                                  isDropBlocked && dragPreview?.reason
+                                    ? dragPreview.reason
+                                    : canDragThisSlot
+                                    ? 'ক্লিক করে সম্পাদনা করুন বা টেনে অন্য পিরিয়ডে বদল করুন'
+                                    : undefined
+                                }
+                              >
+                              <motion.div
+                                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                                animate={{ opacity: isDragSourceCell ? 0.45 : 1, y: 0, scale: isDragOverCell && isDropValid ? 1.02 : 1 }}
+                                transition={{ duration: 0.18, delay: dragSource ? 0 : slotDelay, ease: SLOT_EASE }}
+                                whileHover={readOnly || dragSource ? undefined : { y: -1.5, scale: 1.015 }}
+                                whileTap={readOnly || dragSource ? undefined : { scale: 0.97 }}
                                 onClick={() => handleSlotClick(day, period.periodIndex)}
-                                className={`group relative p-2 rounded-lg border text-left transition-all h-14 flex flex-col justify-between ${
-                                  readOnly ? 'cursor-default' : 'cursor-pointer'
+                                className={`group relative p-2 rounded-lg border text-left transition-colors h-14 flex flex-col justify-between ${
+                                  readOnly
+                                    ? 'cursor-default'
+                                    : canDragThisSlot
+                                    ? 'cursor-grab active:cursor-grabbing'
+                                    : 'cursor-pointer'
                                 } ${
-                                  isSelectedSwapSource
+                                  isDragSourceCell
+                                    ? 'border-dashed border-[#145343] ring-2 ring-[#145343]/50 bg-[#eef5f2]/60 dark:bg-emerald-950/40'
+                                    : isDragOverCell && isDropValid
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/55 border-emerald-500 ring-2 ring-emerald-500'
+                                    : isDragOverCell && isDropBlocked
+                                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 ring-2 ring-rose-500'
+                                    : isDropValid
+                                    ? 'bg-white dark:bg-slate-800/80 border-emerald-300 dark:border-emerald-700/80'
+                                    : isDropBlocked
+                                    ? 'bg-white/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/50 opacity-60'
+                                    : isSelectedSwapSource
                                     ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-500 ring-2 ring-amber-500'
                                     : hasConflict
                                     ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 ring-1 ring-amber-400'
@@ -1525,14 +1862,17 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-1">
-                                  <div className="font-bold text-[11px] text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
+                                  <div className="font-bold text-[11px] text-slate-900 dark:text-slate-100 truncate flex items-center gap-1">
+                                    {canDragThisSlot && (
+                                      <GripVertical className="no-print w-3 h-3 text-slate-300 dark:text-slate-600 group-hover:text-[#145343] dark:group-hover:text-emerald-400 shrink-0 -ml-0.5 transition-colors" />
+                                    )}
                                     <span
                                       className="w-2 h-2 rounded-full shrink-0"
                                       style={{ backgroundColor: subject?.color || '#145343' }}
                                     />
                                     <span className="truncate">{subject?.name || 'Class'}</span>
                                   </div>
-                                  {!readOnly && !isSwapMode && (
+                                  {!readOnly && !isSwapMode && !dragSource && (
                                     <button
                                       type="button"
                                       onClick={e => {
@@ -1555,20 +1895,51 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                     <span className="text-[9px] font-mono text-slate-400 shrink-0">[{entry.room}]</span>
                                   )}
                                 </div>
+                              </motion.div>
                               </div>
                             );
                           })()
                         ) : slotEntries.length > 1 ? (
                           <div
+                            draggable={canDragThisSlot}
+                            onDragStart={e => handleCellDragStart(e, day, period.periodIndex)}
+                            onDragEnd={handleCellDragEnd}
+                            title={
+                              isDropBlocked && dragPreview?.reason
+                                ? dragPreview.reason
+                                : canDragThisSlot
+                                ? 'সমান্তরাল (Parallel) ক্লাস — ক্লিক করে সম্পাদনা করুন বা টেনে বদল করুন'
+                                : 'সমান্তরাল (Parallel) ক্লাস — একই পিরিয়ডে চলমান'
+                            }
+                          >
+                          <motion.div
+                            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                            animate={{ opacity: isDragSourceCell ? 0.45 : 1, y: 0, scale: isDragOverCell && isDropValid ? 1.02 : 1 }}
+                            transition={{ duration: 0.18, delay: dragSource ? 0 : slotDelay, ease: SLOT_EASE }}
+                            whileHover={readOnly || dragSource ? undefined : { y: -1.5, scale: 1.015 }}
+                            whileTap={readOnly || dragSource ? undefined : { scale: 0.97 }}
                             onClick={() => handleSlotClick(day, period.periodIndex)}
-                            className={`p-1 rounded-lg border transition-all min-h-14 flex flex-col justify-center gap-1 ${
-                              readOnly ? 'cursor-default' : 'cursor-pointer'
+                            className={`p-1 rounded-lg border transition-colors min-h-14 flex flex-col justify-center gap-1 ${
+                              readOnly
+                                ? 'cursor-default'
+                                : canDragThisSlot
+                                ? 'cursor-grab active:cursor-grabbing'
+                                : 'cursor-pointer'
                             } ${
-                              isSelectedSwapSource
+                              isDragSourceCell
+                                ? 'border-dashed border-[#145343] ring-2 ring-[#145343]/50 bg-[#eef5f2]/60 dark:bg-emerald-950/40'
+                                : isDragOverCell && isDropValid
+                                ? 'bg-emerald-50 dark:bg-emerald-950/55 border-emerald-500 ring-2 ring-emerald-500'
+                                : isDragOverCell && isDropBlocked
+                                ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 ring-2 ring-rose-500'
+                                : isDropValid
+                                ? 'border-emerald-400 dark:border-emerald-700 bg-[#eef5f2]/75 dark:bg-emerald-950/40'
+                                : isDropBlocked
+                                ? 'opacity-60 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40'
+                                : isSelectedSwapSource
                                 ? 'bg-amber-100 dark:bg-amber-950 border-amber-500 ring-2 ring-amber-500'
                                 : 'border-[#bfd5cc] dark:border-emerald-800/80 bg-[#eef5f2]/60 dark:bg-emerald-950/30 hover:border-[#145343]'
                             }`}
-                            title="সমান্তরাল (Parallel) ক্লাস — একই পিরিয়ডে চলমান"
                           >
                             {slotEntries.map(entry => {
                               const subject = subjectMap.get(entry.subjectId);
@@ -1595,7 +1966,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                       ({teacher?.initials || '—'})
                                     </span>
                                   </div>
-                                  {!readOnly && !isSwapMode && (
+                                  {!readOnly && !isSwapMode && !dragSource && (
                                     <button
                                       type="button"
                                       onClick={e => {
@@ -1611,24 +1982,48 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                 </div>
                               );
                             })}
+                          </motion.div>
                           </div>
                         ) : readOnly ? (
-                          <div className="w-full h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs text-slate-300 dark:text-slate-700">
+                          <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ duration: 0.16, delay: slotDelay }}
+                            className="w-full h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs text-slate-300 dark:text-slate-700"
+                          >
                             —
-                          </div>
+                          </motion.div>
                         ) : (
-                          <button
+                          <motion.button
                             type="button"
+                            initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                            animate={{ opacity: 1, y: 0, scale: isDragOverCell && isDropValid ? 1.02 : 1 }}
+                            transition={{ duration: 0.16, delay: dragSource ? 0 : slotDelay, ease: SLOT_EASE }}
+                            whileHover={dragSource ? undefined : { y: -1, scale: 1.015 }}
+                            whileTap={dragSource ? undefined : { scale: 0.96 }}
                             onClick={() => handleSlotClick(day, period.periodIndex)}
-                            className={`w-full h-14 rounded-lg border border-dashed transition-all flex flex-col items-center justify-center gap-0.5 text-xs ${
-                              isSelectedSwapSource
+                            title={isDropBlocked && dragPreview?.reason ? dragPreview.reason : undefined}
+                            className={`w-full h-14 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-0.5 text-xs cursor-pointer ${
+                              isDragOverCell && isDropValid
+                                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 ring-2 ring-emerald-500'
+                                : isDragOverCell && isDropBlocked
+                                ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 ring-2 ring-rose-500'
+                                : isDropValid
+                                ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/35 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300'
+                                : isDropBlocked
+                                ? 'border-slate-200 dark:border-slate-800 opacity-50 text-slate-300 dark:text-slate-600'
+                                : isSelectedSwapSource
                                 ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-700 ring-2 ring-amber-500'
                                 : isSwapMode
                                 ? 'border-amber-300 dark:border-amber-800 hover:bg-amber-50/40 dark:hover:bg-amber-950/20 text-amber-600'
                                 : 'border-slate-200 dark:border-slate-800 hover:border-[#145343] dark:hover:border-emerald-500 hover:bg-[#eef5f2]/60 dark:hover:bg-emerald-950/20 text-slate-400 hover:text-[#145343] dark:hover:text-emerald-400'
                             }`}
                           >
-                            {isSwapMode ? (
+                            {isDragOverCell && isDropValid ? (
+                              <span className="text-[10px] font-bold">এখানে রাখুন</span>
+                            ) : isDropValid ? (
+                              <span className="text-[10px] font-semibold">ফ্রি স্লট</span>
+                            ) : isSwapMode ? (
                               <span className="text-[10px] font-medium">এখানে সরান</span>
                             ) : (
                               <>
@@ -1636,7 +2031,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                 <span className="text-[10px]">Assign</span>
                               </>
                             )}
-                          </button>
+                          </motion.button>
                         )}
                       </td>
                     );
@@ -1646,7 +2041,8 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </motion.div>
+      </AnimatePresence>
       )}
 
       {/* Subject Quota & Teacher Assignment Summary */}
@@ -1936,8 +2332,11 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
             </div>
           </div>
         ) : (
-          <div className={isMobileView ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5'}>
-            {effectiveReqs.map(req => {
+          <div
+            key={`${selectedClass?.id}_${selectedSection?.id}_alloc`}
+            className={isMobileView ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5'}
+          >
+            {effectiveReqs.map((req, rIdx) => {
               const subject = subjectMap.get(req.subjectId);
               const teacher = req.assignedTeacherId ? teacherMap.get(req.assignedTeacherId) : null;
               const scheduledCount = subjectCountMap.get(req.subjectId) || 0;
@@ -1956,8 +2355,11 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                   : undefined;
 
               return (
-                <div
+                <motion.div
                   key={req.subjectId}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.16, delay: Math.min(0.15, rIdx * 0.014), ease: SLOT_EASE }}
                   className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 ${
                     isOver
                       ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
@@ -2009,12 +2411,13 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                       </span>
                     )}
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>
         )}
       </div>
     </div>
+    </MotionConfig>
   );
 };

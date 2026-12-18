@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   DayOfWeek,
   PeriodTiming,
@@ -344,8 +345,11 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
     }, 4500);
   };
 
+  const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34 };
+  const SLOT_EASE = [0.16, 1, 0.3, 1] as const;
+
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <div className={`teacher-routine-main-content ${isMobileView ? 'space-y-3.5' : 'space-y-5'}`}>
         {scanSuccessNotice && (
           <div className="no-print flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
@@ -606,15 +610,22 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                     key={t.id}
                     type="button"
                     onClick={() => setSelectedTeacherId(t.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
                       isSelected
-                        ? 'bg-[#145343] text-white font-semibold'
+                        ? 'text-white font-semibold'
                         : 'text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700/70'
                     }`}
                   >
-                    <span>{t.name}</span>
+                    {isSelected && (
+                      <motion.span
+                        layoutId="teacher-chip-active-desktop"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-[#145343] rounded-lg"
+                      />
+                    )}
+                    <span className="relative z-10">{t.name}</span>
                     <span
-                      className={`font-mono text-[10px] tabular-nums ${
+                      className={`relative z-10 font-mono text-[10px] tabular-nums ${
                         isSelected ? 'text-emerald-200' : 'text-stone-400 dark:text-slate-500'
                       }`}
                     >
@@ -659,26 +670,40 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setViewMode('table')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                    className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       viewMode === 'table'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold'
+                        ? 'text-slate-900 dark:text-white font-semibold'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <List className="w-3.5 h-3.5" />
-                    <span>Table</span>
+                    {viewMode === 'table' && (
+                      <motion.span
+                        layoutId="teacher-view-mode-thumb"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                      />
+                    )}
+                    <List className="w-3.5 h-3.5 relative z-10" />
+                    <span className="relative z-10">Table</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('grid')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                    className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       viewMode === 'grid'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold'
+                        ? 'text-slate-900 dark:text-white font-semibold'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <Grid3X3 className="w-3.5 h-3.5" />
-                    <span>Grid</span>
+                    {viewMode === 'grid' && (
+                      <motion.span
+                        layoutId="teacher-view-mode-thumb"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                      />
+                    )}
+                    <Grid3X3 className="w-3.5 h-3.5 relative z-10" />
+                    <span className="relative z-10">Grid</span>
                   </button>
                 </div>
 
@@ -795,7 +820,13 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
 
           {/* Selected Teacher Profile & Workload Strip */}
           {selectedTeacher && (
-            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-4">
+            <motion.div
+              key={selectedTeacher.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: SLOT_EASE }}
+              className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-4"
+            >
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-xl bg-[#eef5f2] dark:bg-emerald-950 text-[#145343] dark:text-emerald-300 font-bold flex items-center justify-center text-sm border border-[#bfd5cc] dark:border-emerald-800 shrink-0">
@@ -864,7 +895,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+            </motion.div>
           )}
         </>
       )}
@@ -956,26 +987,40 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileFormat('cards')}
-                className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
+                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
                   mobileFormat === 'cards'
-                    ? 'bg-white dark:bg-slate-700 text-[#145343] dark:text-emerald-300 shadow-2xs'
+                    ? 'text-[#145343] dark:text-emerald-300'
                     : 'text-stone-600 dark:text-slate-400'
                 }`}
               >
-                <LayoutList className="w-3.5 h-3.5" />
-                <span>টাইমলাইন</span>
+                {mobileFormat === 'cards' && (
+                  <motion.span
+                    layoutId="teacher-mobile-format-thumb"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                  />
+                )}
+                <LayoutList className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">টাইমলাইন</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMobileFormat('grid')}
-                className={`min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
+                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
                   mobileFormat === 'grid'
-                    ? 'bg-white dark:bg-slate-700 text-[#145343] dark:text-emerald-300 shadow-2xs'
+                    ? 'text-[#145343] dark:text-emerald-300'
                     : 'text-stone-600 dark:text-slate-400'
                 }`}
               >
-                <Grid3X3 className="w-3.5 h-3.5" />
-                <span>পূর্ণ গ্রিড</span>
+                {mobileFormat === 'grid' && (
+                  <motion.span
+                    layoutId="teacher-mobile-format-thumb"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                  />
+                )}
+                <Grid3X3 className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">পূর্ণ গ্রিড</span>
               </button>
             </div>
           </div>
@@ -1032,31 +1077,50 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                     key={day}
                     type="button"
                     onClick={() => setMobileDay(day)}
-                    className={`min-h-[36px] flex-1 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                    className={`relative min-h-[36px] flex-1 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
                       active
-                        ? 'bg-[#145343] text-white'
+                        ? 'text-white'
                         : 'bg-[#f7f5f0] dark:bg-slate-800 text-stone-700 dark:text-slate-300'
                     }`}
                   >
-                    {shortBn}
+                    {active && (
+                      <motion.span
+                        layoutId="teacher-mobile-day-active"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-[#145343] rounded-xl"
+                      />
+                    )}
+                    <span className="relative z-10">{shortBn}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden">
-            {allDisplayPeriods.map(period => {
+          <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${selectedTeacher?.id}_${activeMobileDay}_cards`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden"
+          >
+            {allDisplayPeriods.map((period, pIdx) => {
               const isBreak = period.isBreak || period.isLocked;
               const isLivePeriod =
                 liveStatus.isWorkingDay &&
                 activeMobileDay === liveStatus.todayEnum &&
                 liveStatus.currentWindow?.period.periodIndex === period.periodIndex;
+              const slotDelay = Math.min(0.16, pIdx * 0.02);
 
               if (isBreak) {
                 return (
-                  <div
+                  <motion.div
                     key={period.periodIndex}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
                     className={`px-3.5 py-3 flex items-center gap-3 ${
                       isLivePeriod
                         ? 'bg-amber-100/70 dark:bg-amber-950/40'
@@ -1076,7 +1140,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                         {isLivePeriod ? 'চলমান বিরতি' : 'বিরতি'}
                       </span>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               }
 
@@ -1085,8 +1149,11 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
               const primaryColor = slotMatches[0] ? subjectMap.get(slotMatches[0].subjectId)?.color || '#145343' : undefined;
 
               return (
-                <div
+                <motion.div
                   key={period.periodIndex}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
                   className={`px-3.5 py-3.5 flex items-center gap-3 transition-colors ${
                     isLivePeriod ? 'bg-[#eef5f2]/65 dark:bg-emerald-950/30' : ''
                   }`}
@@ -1172,13 +1239,22 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                       </div>
                     )}
                   </div>
-                </div>
+                </motion.div>
               );
             })}
-          </div>
+          </motion.div>
+          </AnimatePresence>
         </div>
       ) : viewMode === 'table' ? (
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={`${selectedTeacher?.id}_table`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.11 }}
+          className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
+        >
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1219,7 +1295,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                  {sortedEntries.map(entry => {
+                  {sortedEntries.map((entry, idx) => {
                     const period = periodTimings.find(p => p.periodIndex === entry.periodIndex);
                     const cls = classMap.get(entry.classId);
                     const sec = cls?.sections.find(s => s.id === entry.sectionId);
@@ -1227,8 +1303,11 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                     const hasConflict = conflictEntryIdSet.has(entry.id);
 
                     return (
-                      <tr
+                      <motion.tr
                         key={entry.id}
+                        initial={{ opacity: 0, x: -6 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.16, delay: Math.min(0.16, idx * 0.015), ease: SLOT_EASE }}
                         className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${
                           hasConflict ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''
                         }`}
@@ -1286,16 +1365,25 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             </div>
                           </td>
                         )}
-                      </tr>
+                      </motion.tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
+        </motion.div>
+        </AnimatePresence>
       ) : (
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={`${selectedTeacher?.id}_grid`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.11 }}
+          className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse table-fixed">
               <thead>
@@ -1326,14 +1414,15 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                {workingDays.map(day => (
+                {workingDays.map((day, dIdx) => (
                   <tr key={day} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
                     <td className="py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800">
                       {day}
                     </td>
 
-                    {allDisplayPeriods.map(period => {
+                    {allDisplayPeriods.map((period, pIdx) => {
                       const isBreak = period.isBreak || period.isLocked;
+                      const slotDelay = Math.min(0.17, dIdx * 0.016 + pIdx * 0.01);
 
                       if (isBreak) {
                         return (
@@ -1341,10 +1430,15 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             key={period.periodIndex}
                             className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20"
                           >
-                            <div className="h-14 rounded-lg border border-dashed border-amber-200 dark:border-amber-800/60 flex flex-col items-center justify-center text-amber-700 dark:text-amber-300 cursor-not-allowed select-none">
+                            <motion.div
+                              initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              transition={{ duration: 0.16, delay: slotDelay, ease: SLOT_EASE }}
+                              className="h-14 rounded-lg border border-dashed border-amber-200 dark:border-amber-800/60 flex flex-col items-center justify-center text-amber-700 dark:text-amber-300 cursor-not-allowed select-none"
+                            >
                               <span className="text-[11px] font-bold">☕ টিফিন বিরতি</span>
                               <span className="text-[9px] text-amber-600/80 font-medium">লক 🔒</span>
-                            </div>
+                            </motion.div>
                           </td>
                         );
                       }
@@ -1359,9 +1453,14 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             key={period.periodIndex}
                             className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                           >
-                            <div className="h-14 flex items-center justify-center text-slate-300 dark:text-slate-700 text-[11px] rounded-lg border border-dashed border-slate-100 dark:border-slate-800/60">
+                            <motion.div
+                              initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              transition={{ duration: 0.16, delay: slotDelay, ease: SLOT_EASE }}
+                              className="h-14 flex items-center justify-center text-slate-300 dark:text-slate-700 text-[11px] rounded-lg border border-dashed border-slate-100 dark:border-slate-800/60"
+                            >
                               Free
-                            </div>
+                            </motion.div>
                           </td>
                         );
                       }
@@ -1377,13 +1476,18 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             key={period.periodIndex}
                             className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                           >
-                            <div
+                            <motion.div
+                              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
+                              whileHover={readOnly ? undefined : { y: -1.5, scale: 1.015 }}
+                              whileTap={readOnly ? undefined : { scale: 0.97 }}
                               onClick={() => {
                                 if (!readOnly) {
                                   onOpenEditSlot(match.classId, match.sectionId, day, period.periodIndex);
                                 }
                               }}
-                              className={`p-1.5 rounded-lg border text-left transition-all h-14 flex flex-col justify-between ${
+                              className={`p-1.5 rounded-lg border text-left transition-colors h-14 flex flex-col justify-between ${
                                 readOnly ? 'cursor-default' : 'cursor-pointer'
                               } ${
                                 hasConflict
@@ -1404,7 +1508,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                                   </span>
                                 )}
                               </div>
-                            </div>
+                            </motion.div>
                           </td>
                         );
                       }
@@ -1423,7 +1527,12 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                           key={period.periodIndex}
                           className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                         >
-                          <div
+                          <motion.div
+                            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
+                            whileHover={readOnly ? undefined : { y: -1.5, scale: 1.015 }}
+                            whileTap={readOnly ? undefined : { scale: 0.97 }}
                             onClick={() => {
                               if (!readOnly) {
                                 onOpenEditSlot(firstMatch.classId, firstMatch.sectionId, day, period.periodIndex);
@@ -1436,7 +1545,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                                 return `${c?.name} (${s?.name})`;
                               })
                               .join(', ')}
-                            className={`p-1.5 rounded-lg border text-left transition-all min-h-[56px] flex flex-col justify-between ${
+                            className={`p-1.5 rounded-lg border text-left transition-colors min-h-[56px] flex flex-col justify-between ${
                               readOnly ? 'cursor-default' : 'cursor-pointer'
                             } ${
                               hasConflict
@@ -1467,7 +1576,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             <div className="text-[9px] text-slate-500 dark:text-slate-400 truncate">
                               {firstSub?.name}
                             </div>
-                          </div>
+                          </motion.div>
                         </td>
                       );
                     })}
@@ -1476,7 +1585,8 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
               </tbody>
             </table>
           </div>
-        </div>
+        </motion.div>
+        </AnimatePresence>
       )}
       </div>
 
@@ -1499,6 +1609,6 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
         teachers={teachers}
         onTeacherMatched={handleQrTeacherMatched}
       />
-    </>
+    </MotionConfig>
   );
 };

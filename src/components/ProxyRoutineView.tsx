@@ -4,6 +4,7 @@ import {
   DailyAbsenceRecord,
   DayOfWeek,
   PeriodTiming,
+  ProxyAcceptanceStatus,
   ProxyLogEntry,
   ProxyLogStatus,
   SchoolClass,
@@ -48,11 +49,13 @@ import {
   BarChart3,
   Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardList,
   Clock,
+  ExternalLink,
   FileCheck,
   FileSpreadsheet,
   FileText,
@@ -69,9 +72,16 @@ import {
   UserMinus,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { WhatsAppNoticeModal, WhatsAppNoticeMode } from './WhatsAppNoticeModal';
-import { SubstitutionShareItem } from '../utils/whatsappShare';
+import { ProxyDispatchQueueBar } from './ProxyDispatchQueueBar';
+import {
+  buildWhatsAppShareUrl,
+  formatIndividualTeacherSubstitutionNotice,
+  normalizeWhatsAppPhone,
+  SubstitutionShareItem,
+} from '../utils/whatsappShare';
 
 type ProxySubTab = 'planner' | 'gap_finder' | 'workload' | 'report';
 type ReportRangePreset = 'today' | 'week' | 'month' | 'all' | 'custom';
@@ -120,6 +130,13 @@ interface ProxyRoutineViewProps {
   onSaveProxyLog: (log: ProxyLogEntry, isNew: boolean) => Promise<void> | void;
   onSaveMultipleProxyLogs?: (items: { log: ProxyLogEntry; isNew: boolean }[]) => Promise<void> | void;
   onUpdateProxyStatus: (logId: string, status: ProxyLogStatus, summary: string) => Promise<void> | void;
+  onUpdateProxyAcceptance?: (
+    logIds: string | string[],
+    acceptanceStatus: ProxyAcceptanceStatus,
+    summary: string,
+    acceptanceNote?: string
+  ) => Promise<void> | void;
+  onMarkProxyWhatsAppDispatched?: (logIds: string[], summary: string) => Promise<void> | void;
   onDeleteProxyLog: (logId: string, summary: string) => Promise<void> | void;
   onSaveDailyAbsences: (date: string, day: DayOfWeek, absentTeacherIds: string[]) => Promise<void> | void;
   calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
@@ -192,6 +209,8 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
   onSaveProxyLog,
   onSaveMultipleProxyLogs,
   onUpdateProxyStatus,
+  onUpdateProxyAcceptance,
+  onMarkProxyWhatsAppDispatched,
   onDeleteProxyLog,
   onSaveDailyAbsences,
   calendarOverrides,
@@ -479,26 +498,48 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
     [dailySlots, focusedSlotKey]
   );
 
-  // Smart Free Teacher evaluation for focusedSlot (includes full Day/Period teaching gap analysis)
+  // Pre-memoized candidate map per slot so UI toggles & acceptance clicks never recompute slot matching
+  const slotCandidatesByKey = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof evaluateProxyCandidatesForSlot>>();
+    for (const slot of dailySlots) {
+      map.set(
+        slot.slotKey,
+        evaluateProxyCandidatesForSlot({
+          date: slot.date,
+          day: slot.day,
+          periodIndex: slot.periodIndex,
+          subjectId: slot.subjectId,
+          absentTeacherIdsOnDate: absentTeacherIds,
+          allEntries: entries,
+          existingProxyLogs: proxyLogs,
+          teachers,
+          classes,
+          subjects,
+          periodTimings,
+          ignoreProxyLogId: slot.savedLog?.id,
+          sortMode: suggestionSortMode,
+          settings,
+        })
+      );
+    }
+    return map;
+  }, [
+    dailySlots,
+    absentTeacherIds,
+    entries,
+    proxyLogs,
+    teachers,
+    classes,
+    subjects,
+    periodTimings,
+    suggestionSortMode,
+    settings,
+  ]);
+
   const focusedSlotEvaluation = useMemo(() => {
-    if (!focusedSlot) return null;
-    return evaluateProxyCandidatesForSlot({
-      date: focusedSlot.date,
-      day: focusedSlot.day,
-      periodIndex: focusedSlot.periodIndex,
-      subjectId: focusedSlot.subjectId,
-      absentTeacherIdsOnDate: absentTeacherIds,
-      allEntries: entries,
-      existingProxyLogs: proxyLogs,
-      teachers,
-      classes,
-      subjects,
-      periodTimings,
-      ignoreProxyLogId: focusedSlot.savedLog?.id,
-      sortMode: suggestionSortMode,
-      settings,
-    });
-  }, [focusedSlot, absentTeacherIds, entries, proxyLogs, teachers, classes, subjects, periodTimings, suggestionSortMode, settings]);
+    if (!focusedSlotKey) return null;
+    return slotCandidatesByKey.get(focusedSlotKey) || null;
+  }, [focusedSlotKey, slotCandidatesByKey]);
 
   const isFocusedSlotGapFiltered = Boolean(focusedSlot && slotGapFilterMap[focusedSlot.slotKey]);
 
@@ -665,6 +706,8 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       ? ('same_department' as const)
       : ('free_teacher' as const);
 
+    const sameProxyTeacher = Boolean(slot.savedLog && slot.savedLog.proxyTeacherId === candidate.teacher.id);
+
     return {
       isNew,
       log: {
@@ -689,6 +732,10 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
         assignedByName: isNew ? actorName : slot.savedLog!.assignedByName,
         assignedByRole: isNew ? actorRole : slot.savedLog!.assignedByRole,
         status: slot.savedLog?.status === 'completed' ? 'completed' : 'assigned',
+        acceptanceStatus: sameProxyTeacher ? slot.savedLog?.acceptanceStatus || 'pending' : 'pending',
+        acceptedAt: sameProxyTeacher ? slot.savedLog?.acceptedAt : '',
+        whatsappSentAt: sameProxyTeacher ? slot.savedLog?.whatsappSentAt : '',
+        whatsappSentCount: sameProxyTeacher ? slot.savedLog?.whatsappSentCount || 0 : 0,
         room: slot.room,
         matchType,
         matchReason: `${candidate.inlineLabel}${candidate.isSameSubject ? ' · Same Subject' : candidate.isSameDepartment ? ' · Dept Peer' : ''}`,
@@ -789,10 +836,19 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
       : candidate.isSameDepartment
       ? ('same_department' as const)
       : ('free_teacher' as const);
+    const isChangedTeacher = candidate.teacher.id !== log.proxyTeacherId;
     const updatedBase: ProxyLogEntry = {
       ...log,
       proxyTeacherId: candidate.teacher.id,
       proxyTeacherName: candidate.teacher.name,
+      ...(isChangedTeacher
+        ? {
+            acceptanceStatus: 'pending' as const,
+            acceptedAt: '',
+            whatsappSentAt: '',
+            whatsappSentCount: 0,
+          }
+        : {}),
       matchType,
       matchReason: `${candidate.gapAnalysis.gapCategoryLabel} · ${candidate.inlineLabel}${
         candidate.isSameSubject ? ' · Same Subject' : candidate.isSameDepartment ? ' · Dept Peer' : ''
@@ -1879,6 +1935,29 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
             </div>
           </div>
 
+          {/* One-Click WhatsApp Dispatch Queue & Acceptance Tracker */}
+          {sameDateSavedLogs.length > 0 && onUpdateProxyAcceptance && onMarkProxyWhatsAppDispatched && (
+            <ProxyDispatchQueueBar
+              selectedDate={selectedDate}
+              settings={settings}
+              teachers={teachers}
+              savedLogsForDate={sameDateSavedLogs}
+              shareItems={dailyShareItems}
+              absentTeacherNames={selectedDateAbsentTeacherNames}
+              onUpdateAcceptance={onUpdateProxyAcceptance}
+              onMarkWhatsAppDispatched={onMarkProxyWhatsAppDispatched}
+              onOpenWhatsAppModal={teacherId =>
+                setWhatsAppModalState({
+                  open: true,
+                  mode: 'substitution',
+                  date: selectedDate,
+                  teacherId,
+                })
+              }
+              onOpenAutoSuggestForLog={handleOpenAutoSuggestModalForLog}
+            />
+          )}
+
           {/* Main 2-Column Workspace (Affected Slots Left + Smart Free Teacher Suggestions Right) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
             {/* Affected Class Slots Column */}
@@ -1933,22 +2012,10 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                     const isFocused = focusedSlot?.slotKey === slot.slotKey;
                     const saved = slot.savedLog;
                     const suggestion = slot.autoSuggestion;
-                    const slotCandidates = evaluateProxyCandidatesForSlot({
-                      date: slot.date,
-                      day: slot.day,
-                      periodIndex: slot.periodIndex,
-                      subjectId: slot.subjectId,
-                      absentTeacherIdsOnDate: absentTeacherIds,
-                      allEntries: entries,
-                      existingProxyLogs: proxyLogs,
-                      teachers,
-                      classes,
-                      subjects,
-                      periodTimings,
-                      ignoreProxyLogId: saved?.id,
-                      sortMode: suggestionSortMode,
-                      settings,
-                    });
+                    const slotCandidates = slotCandidatesByKey.get(slot.slotKey) || {
+                      freeCandidates: [],
+                      busyCandidates: [],
+                    };
                     const selectedTeacherId =
                       saved?.proxyTeacherId ||
                       customSubstituteMap[slot.slotKey] ||
@@ -2141,27 +2208,127 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                             </span>
 
                             {saved && (
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                                   <UserCheck className="w-3.5 h-3.5" />
                                   {saved.proxyTeacherName}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setWhatsAppModalState({
-                                      open: true,
-                                      mode: 'substitution',
-                                      date: saved.date,
-                                      teacherId: saved.proxyTeacherId,
-                                    })
+
+                                {onUpdateProxyAcceptance && (
+                                  <div className="inline-flex items-center rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800/70 p-0.5 text-[10px] font-bold">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void onUpdateProxyAcceptance(
+                                          saved.id,
+                                          'accepted',
+                                          `সম্মতি নিশ্চিত (${saved.date} P${saved.periodIndex}): ${saved.proxyTeacherName} → সম্মত`
+                                        )
+                                      }
+                                      title="শিক্ষক সম্মতি দিয়েছেন হিসেবে চিহ্নিত করুন"
+                                      className={`px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 transition-colors cursor-pointer ${
+                                        saved.acceptanceStatus === 'accepted'
+                                          ? 'bg-emerald-600 text-white'
+                                          : 'text-stone-600 dark:text-slate-300 hover:text-emerald-700'
+                                      }`}
+                                    >
+                                      <Check className="w-2.5 h-2.5" />
+                                      <span>সম্মত</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void onUpdateProxyAcceptance(
+                                          saved.id,
+                                          'declined',
+                                          `প্রক্সি অসম্মত (${saved.date} P${saved.periodIndex}): ${saved.proxyTeacherName} → অসম্মত`
+                                        )
+                                      }
+                                      title="শিক্ষক অসম্মতি জানিয়েছেন হিসেবে চিহ্নিত করুন"
+                                      className={`px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 transition-colors cursor-pointer ${
+                                        saved.acceptanceStatus === 'declined'
+                                          ? 'bg-rose-600 text-white'
+                                          : 'text-stone-600 dark:text-slate-300 hover:text-rose-700'
+                                      }`}
+                                    >
+                                      <XCircle className="w-2.5 h-2.5" />
+                                      <span>অসম্মত</span>
+                                    </button>
+                                  </div>
+                                )}
+
+                                {saved.acceptanceStatus === 'declined' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenAutoSuggestModalForLog(saved)}
+                                    className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>বদলি খুঁজুন</span>
+                                  </button>
+                                )}
+
+                                {(() => {
+                                  const proxyTeacherObj = teacherMap.get(saved.proxyTeacherId);
+                                  const normalizedPhone = normalizeWhatsAppPhone(proxyTeacherObj?.phone);
+                                  const isAlreadySent = Boolean(saved.whatsappSentAt);
+                                  if (proxyTeacherObj && normalizedPhone) {
+                                    const directMsg = formatIndividualTeacherSubstitutionNotice({
+                                      schoolName: settings.schoolName,
+                                      principalName: settings.principalName,
+                                      dateKey: saved.date,
+                                      teacher: proxyTeacherObj,
+                                      items: dailyShareItems,
+                                      customTemplates: settings.whatsappTemplates,
+                                    });
+                                    const directUrl = buildWhatsAppShareUrl(directMsg, proxyTeacherObj.phone);
+                                    return (
+                                      <a
+                                        href={directUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() =>
+                                          void onMarkProxyWhatsAppDispatched?.(
+                                            [saved.id],
+                                            `WhatsApp ১-ক্লিক ডিসপ্যাচ (${saved.date} P${saved.periodIndex}): ${saved.proxyTeacherName}`
+                                          )
+                                        }
+                                        title={`${saved.proxyTeacherName}-কে সরাসরি WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
+                                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                                          isAlreadySent
+                                            ? 'border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
+                                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                        }`}
+                                      >
+                                        {isAlreadySent ? (
+                                          <Check className="w-3 h-3" />
+                                        ) : (
+                                          <MessageCircle className="w-3 h-3" />
+                                        )}
+                                        <span>{isAlreadySent ? 'Sent · আবার পাঠান' : '১-ক্লিক WhatsApp'}</span>
+                                        <ExternalLink className="w-2.5 h-2.5 opacity-80" />
+                                      </a>
+                                    );
                                   }
-                                  title={`${saved.proxyTeacherName}-কে WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
-                                  className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                                >
-                                  <MessageCircle className="w-3 h-3" />
-                                  <span>WhatsApp</span>
-                                </button>
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setWhatsAppModalState({
+                                          open: true,
+                                          mode: 'substitution',
+                                          date: saved.date,
+                                          teacherId: saved.proxyTeacherId,
+                                        })
+                                      }
+                                      title={`${saved.proxyTeacherName}-কে WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
+                                      className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      <span>{isAlreadySent ? 'Sent · WhatsApp' : 'WhatsApp'}</span>
+                                    </button>
+                                  );
+                                })()}
                               </div>
                             )}
                           </div>
@@ -3607,8 +3774,61 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                         <span className="text-rose-700 dark:text-rose-400">অনুপস্থিত: {log.absentTeacherName}</span>
                         <span className="font-bold text-stone-900 dark:text-white">প্রক্সি: {log.proxyTeacherName}</span>
                       </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        {onUpdateProxyAcceptance ? (
+                          <select
+                            value={log.acceptanceStatus || 'pending'}
+                            onChange={e => {
+                              const nextStatus = e.target.value as ProxyAcceptanceStatus;
+                              const label =
+                                nextStatus === 'accepted'
+                                  ? 'সম্মত'
+                                  : nextStatus === 'declined'
+                                  ? 'অসম্মত'
+                                  : 'অপেক্ষমাণ';
+                              void onUpdateProxyAcceptance(
+                                log.id,
+                                nextStatus,
+                                `প্রক্সি সম্মতি (${log.date} P${log.periodIndex}): ${log.proxyTeacherName} → ${label}`
+                              );
+                            }}
+                            className={`px-2 py-0.5 rounded-md font-bold border bg-white dark:bg-slate-800 ${
+                              log.acceptanceStatus === 'accepted'
+                                ? 'border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                : log.acceptanceStatus === 'declined'
+                                ? 'border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                : 'border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            <option value="pending">অপেক্ষমাণ</option>
+                            <option value="accepted">সম্মত ✓</option>
+                            <option value="declined">অসম্মত ✕</option>
+                          </select>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-md font-bold border ${
+                              log.acceptanceStatus === 'accepted'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                                : log.acceptanceStatus === 'declined'
+                                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
+                            }`}
+                          >
+                            {log.acceptanceStatus === 'accepted'
+                              ? 'সম্মত ✓'
+                              : log.acceptanceStatus === 'declined'
+                              ? 'অসম্মত ✕'
+                              : 'অপেক্ষমাণ'}
+                          </span>
+                        )}
+                        {log.whatsappSentAt && (
+                          <span className="px-2 py-0.5 rounded-md font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                            WhatsApp Sent{log.whatsappSentCount && log.whatsappSentCount > 1 ? ` ×${log.whatsappSentCount}` : ' ✓'}
+                          </span>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <select
                             value={log.status}
                             onChange={e =>
@@ -3635,8 +3855,85 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                             }`}
                           >
                             <Sparkles className="w-3 h-3 shrink-0" />
-                            <span>Auto-Suggest Substitute</span>
+                            <span>Auto-Suggest</span>
                           </button>
+
+                          {(() => {
+                            const proxyTeacherObj = teacherMap.get(log.proxyTeacherId);
+                            const normalizedPhone = normalizeWhatsAppPhone(proxyTeacherObj?.phone);
+                            const isAlreadySent = Boolean(log.whatsappSentAt);
+                            if (proxyTeacherObj && normalizedPhone) {
+                              const dateItems: SubstitutionShareItem[] = proxyLogs
+                                .filter(p => p.date === log.date && p.status !== 'cancelled')
+                                .map(p => ({
+                                  id: p.id,
+                                  date: p.date,
+                                  day: p.day,
+                                  periodIndex: p.periodIndex,
+                                  periodLabel: p.periodLabel,
+                                  periodTime: p.periodTime,
+                                  classId: p.classId,
+                                  className: p.className,
+                                  sectionId: p.sectionId,
+                                  sectionName: p.sectionName,
+                                  subjectName: p.subjectName,
+                                  absentTeacherId: p.absentTeacherId,
+                                  absentTeacherName: p.absentTeacherName,
+                                  substituteTeacherId: p.proxyTeacherId,
+                                  substituteTeacherName: p.proxyTeacherName,
+                                  room: p.room,
+                                  isSavedLog: true,
+                                }));
+                              const msg = formatIndividualTeacherSubstitutionNotice({
+                                schoolName: settings.schoolName,
+                                principalName: settings.principalName,
+                                dateKey: log.date,
+                                teacher: proxyTeacherObj,
+                                items: dateItems,
+                                customTemplates: settings.whatsappTemplates,
+                              });
+                              const url = buildWhatsAppShareUrl(msg, proxyTeacherObj.phone);
+                              return (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() =>
+                                    void onMarkProxyWhatsAppDispatched?.(
+                                      [log.id],
+                                      `WhatsApp ১-ক্লিক ডিসপ্যাচ (${log.date} P${log.periodIndex}): ${log.proxyTeacherName}`
+                                    )
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                                    isAlreadySent
+                                      ? 'border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                                      : 'bg-emerald-600 text-white'
+                                  }`}
+                                >
+                                  <MessageCircle className="w-3 h-3 shrink-0" />
+                                  <span>{isAlreadySent ? 'Sent · আবার' : '১-ক্লিক WA'}</span>
+                                  <ExternalLink className="w-2.5 h-2.5 opacity-80" />
+                                </a>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setWhatsAppModalState({
+                                    open: true,
+                                    mode: 'substitution',
+                                    date: log.date,
+                                    teacherId: log.proxyTeacherId,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                <span>WhatsApp</span>
+                              </button>
+                            );
+                          })()}
                         </div>
 
                         <button
@@ -3700,8 +3997,53 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                           </td>
                           <td className="py-2.5 px-3.5">
                             <div className="font-bold text-stone-900 dark:text-white">{log.proxyTeacherName}</div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {onUpdateProxyAcceptance ? (
+                                <select
+                                  value={log.acceptanceStatus || 'pending'}
+                                  onChange={e => {
+                                    const nextStatus = e.target.value as ProxyAcceptanceStatus;
+                                    const label =
+                                      nextStatus === 'accepted'
+                                        ? 'সম্মত'
+                                        : nextStatus === 'declined'
+                                        ? 'অসম্মত'
+                                        : 'অপেক্ষমাণ';
+                                    void onUpdateProxyAcceptance(
+                                      log.id,
+                                      nextStatus,
+                                      `প্রক্সি সম্মতি (${log.date} P${log.periodIndex}): ${log.proxyTeacherName} → ${label}`
+                                    );
+                                  }}
+                                  className={`px-1.5 py-0.5 text-[10px] font-bold rounded-md border bg-white dark:bg-slate-800 ${
+                                    log.acceptanceStatus === 'accepted'
+                                      ? 'border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                      : log.acceptanceStatus === 'declined'
+                                      ? 'border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                      : 'border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                                  }`}
+                                >
+                                  <option value="pending">অপেক্ষমাণ</option>
+                                  <option value="accepted">সম্মত ✓</option>
+                                  <option value="declined">অসম্মত ✕</option>
+                                </select>
+                              ) : (
+                                <span className="text-[10px] font-bold text-stone-500">
+                                  {log.acceptanceStatus === 'accepted'
+                                    ? 'সম্মত ✓'
+                                    : log.acceptanceStatus === 'declined'
+                                    ? 'অসম্মত ✕'
+                                    : 'অপেক্ষমাণ'}
+                                </span>
+                              )}
+                              {log.whatsappSentAt && (
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                                  Sent{log.whatsappSentCount && log.whatsappSentCount > 1 ? ` ×${log.whatsappSentCount}` : ' ✓'}
+                                </span>
+                              )}
+                            </div>
                             {log.overriddenWarning && (
-                              <div className="text-[10px] text-amber-700 dark:text-amber-300 max-w-[200px] truncate" title={log.overriddenWarning}>
+                              <div className="text-[10px] text-amber-700 dark:text-amber-300 max-w-[200px] truncate mt-0.5" title={log.overriddenWarning}>
                                 Override: {log.overriddenWarning}
                               </div>
                             )}
@@ -3748,22 +4090,88 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
                                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
                                 <span>Auto-Suggest Substitute</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setWhatsAppModalState({
-                                    open: true,
-                                    mode: 'substitution',
-                                    date: log.date,
-                                    teacherId: log.proxyTeacherId,
-                                  })
+                              {(() => {
+                                const proxyTeacherObj = teacherMap.get(log.proxyTeacherId);
+                                const normalizedPhone = normalizeWhatsAppPhone(proxyTeacherObj?.phone);
+                                const isAlreadySent = Boolean(log.whatsappSentAt);
+                                if (proxyTeacherObj && normalizedPhone) {
+                                  const dateItems: SubstitutionShareItem[] = proxyLogs
+                                    .filter(p => p.date === log.date && p.status !== 'cancelled')
+                                    .map(p => ({
+                                      id: p.id,
+                                      date: p.date,
+                                      day: p.day,
+                                      periodIndex: p.periodIndex,
+                                      periodLabel: p.periodLabel,
+                                      periodTime: p.periodTime,
+                                      classId: p.classId,
+                                      className: p.className,
+                                      sectionId: p.sectionId,
+                                      sectionName: p.sectionName,
+                                      subjectName: p.subjectName,
+                                      absentTeacherId: p.absentTeacherId,
+                                      absentTeacherName: p.absentTeacherName,
+                                      substituteTeacherId: p.proxyTeacherId,
+                                      substituteTeacherName: p.proxyTeacherName,
+                                      room: p.room,
+                                      isSavedLog: true,
+                                    }));
+                                  const msg = formatIndividualTeacherSubstitutionNotice({
+                                    schoolName: settings.schoolName,
+                                    principalName: settings.principalName,
+                                    dateKey: log.date,
+                                    teacher: proxyTeacherObj,
+                                    items: dateItems,
+                                    customTemplates: settings.whatsappTemplates,
+                                  });
+                                  const url = buildWhatsAppShareUrl(msg, proxyTeacherObj.phone);
+                                  return (
+                                    <a
+                                      href={url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() =>
+                                        void onMarkProxyWhatsAppDispatched?.(
+                                          [log.id],
+                                          `WhatsApp ১-ক্লিক ডিসপ্যাচ (${log.date} P${log.periodIndex}): ${log.proxyTeacherName}`
+                                        )
+                                      }
+                                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                                        isAlreadySent
+                                          ? 'border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
+                                          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                      }`}
+                                      title={`${log.proxyTeacherName}-কে সরাসরি ১ ক্লিকে WhatsApp-এ পাঠান`}
+                                    >
+                                      {isAlreadySent ? (
+                                        <Check className="w-3.5 h-3.5 shrink-0" />
+                                      ) : (
+                                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                                      )}
+                                      <span>{isAlreadySent ? 'আবার পাঠান' : '১-ক্লিক WhatsApp'}</span>
+                                      <ExternalLink className="w-3 h-3 opacity-80" />
+                                    </a>
+                                  );
                                 }
-                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                                title={`${log.proxyTeacherName}-কে WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
-                              >
-                                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span>WhatsApp</span>
-                              </button>
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setWhatsAppModalState({
+                                        open: true,
+                                        mode: 'substitution',
+                                        date: log.date,
+                                        teacherId: log.proxyTeacherId,
+                                      })
+                                    }
+                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                    title={`${log.proxyTeacherName}-কে WhatsApp-এ প্রক্সি নোটিশ পাঠান`}
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>WhatsApp</span>
+                                  </button>
+                                );
+                              })()}
                               <button
                                 type="button"
                                 onClick={() => setPendingDeleteLog(log)}
@@ -4445,6 +4853,7 @@ export const ProxyRoutineView: React.FC<ProxyRoutineViewProps> = ({
         }
         initialTeacherId={whatsAppModalState.teacherId}
         onSaveTemplates={onUpdateWhatsAppTemplates}
+        onMarkDispatched={onMarkProxyWhatsAppDispatched}
       />
     </div>
   );

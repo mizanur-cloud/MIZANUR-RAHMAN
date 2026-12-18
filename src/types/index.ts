@@ -179,6 +179,7 @@ export interface RoutineConflict {
 
 // Proxy Assignment Logs & Daily Absent Tracking
 export type ProxyLogStatus = 'assigned' | 'completed' | 'cancelled';
+export type ProxyAcceptanceStatus = 'pending' | 'accepted' | 'declined';
 
 export interface ProxyLogEntry {
   id: string;
@@ -202,6 +203,11 @@ export interface ProxyLogEntry {
   assignedByName: string;
   assignedByRole: 'super_admin' | 'admin';
   status: ProxyLogStatus;
+  acceptanceStatus?: ProxyAcceptanceStatus;
+  acceptedAt?: string;
+  acceptanceNote?: string;
+  whatsappSentAt?: string;
+  whatsappSentCount?: number;
   room?: string;
   matchType?: 'same_subject' | 'same_department' | 'free_teacher' | 'manual';
   matchReason?: string;

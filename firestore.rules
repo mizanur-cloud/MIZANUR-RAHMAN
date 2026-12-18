@@ -175,7 +175,9 @@ service cloud.firestore {
           'absentTeacherId', 'absentTeacherName',
           'proxyTeacherId', 'proxyTeacherName',
           'assignedByEmail', 'assignedByName', 'assignedByRole',
-          'status', 'room', 'matchType', 'matchReason', 'overriddenWarning',
+          'status', 'acceptanceStatus', 'acceptedAt', 'acceptanceNote',
+          'whatsappSentAt', 'whatsappSentCount',
+          'room', 'matchType', 'matchReason', 'overriddenWarning',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -199,6 +201,11 @@ service cloud.firestore {
         && data.assignedByName is string && data.assignedByName.size() >= 1 && data.assignedByName.size() <= 100
         && data.assignedByRole in ['super_admin', 'admin']
         && data.status in ['assigned', 'completed', 'cancelled']
+        && (!('acceptanceStatus' in data) || data.acceptanceStatus in ['pending', 'accepted', 'declined'])
+        && (!('acceptedAt' in data) || (data.acceptedAt is string && data.acceptedAt.size() <= 40))
+        && (!('acceptanceNote' in data) || (data.acceptanceNote is string && data.acceptanceNote.size() <= 200))
+        && (!('whatsappSentAt' in data) || (data.whatsappSentAt is string && data.whatsappSentAt.size() <= 40))
+        && (!('whatsappSentCount' in data) || (data.whatsappSentCount is int && data.whatsappSentCount >= 0 && data.whatsappSentCount <= 100))
         && (!('room' in data) || (data.room is string && data.room.size() <= 80))
         && (!('matchType' in data) || data.matchType in ['same_subject', 'same_department', 'free_teacher', 'manual'])
         && (!('matchReason' in data) || (data.matchReason is string && data.matchReason.size() <= 200))
@@ -498,9 +505,10 @@ service cloud.firestore {
         && incoming().assignedByRole == existing().assignedByRole
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'proxyTeacherId', 'proxyTeacherName', 'status', 'matchType',
-          'matchReason', 'overriddenWarning', 'absentTeacherId', 'absentTeacherName',
-          'room', 'updatedAt'
+          'proxyTeacherId', 'proxyTeacherName', 'status', 'acceptanceStatus',
+          'acceptedAt', 'acceptanceNote', 'whatsappSentAt', 'whatsappSentCount',
+          'matchType', 'matchReason', 'overriddenWarning', 'absentTeacherId',
+          'absentTeacherName', 'room', 'updatedAt'
         ])
         && isVerifiedUser()
         && canEditRoutine();
