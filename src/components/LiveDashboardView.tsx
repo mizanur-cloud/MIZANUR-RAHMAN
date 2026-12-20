@@ -49,7 +49,9 @@ import {
 import { BENGALI_DAY_NAMES, isSlotDismissed } from '../services/scheduleTiers';
 import { isActiveAcademicClassDate } from '../services/annualPlanUtils';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
+import { SingleLineFitText } from './SingleLineFitText';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { TeacherQuickRoutineModal } from './TeacherQuickRoutineModal';
 import {
   WhatsAppAudience,
@@ -280,6 +282,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
   onUpdateWhatsAppTemplates,
 }) => {
   const { isMobileView } = useViewMode();
+  const { isBn, t } = useLanguage();
   const [now, setNow] = useState<Date>(() => new Date());
   const [inspectMode, setInspectMode] = useState<'live' | 'manual'>('live');
   const [manualDay, setManualDay] = useState<DayOfWeek>(() => {
@@ -1753,13 +1756,17 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
         <section className="bg-white/90 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/20 overflow-hidden shadow-[0_12px_34px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_-20px_rgba(0,0,0,0.68)]">
           {/* Top Brand & Live Instrument Row: Crest Logo Left + English School Name Right */}
           <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200/80 dark:border-slate-800/85 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-            {/* Left: School Logo + Beautiful English School Name to its Right */}
-            <div className="flex items-center gap-3.5 min-w-0">
-              <SchoolCrestLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
+            {/* Left: School Logo + Beautiful Single-Line English School Name to its Right */}
+            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+              <SchoolCrestLogo className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" />
               <div className="min-w-0 flex-1">
-                <h1 className="text-base sm:text-xl lg:text-[22px] font-extrabold text-stone-900 dark:text-white tracking-tight leading-snug break-words">
-                  {englishSchoolName}
-                </h1>
+                <SingleLineFitText
+                  text={englishSchoolName}
+                  as="h1"
+                  minPx={10}
+                  maxPx={isMobileView ? 15.5 : 22}
+                  className="font-extrabold text-stone-900 dark:text-white tracking-[-0.025em]"
+                />
                 <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-stone-500 dark:text-slate-400 mt-0.5">
                   <span className="inline-flex items-center gap-1.5 font-bold text-[#145343] dark:text-emerald-400">
                     {inspectMode === 'live' &&
@@ -1884,7 +1891,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       className="absolute inset-0 rounded-lg bg-[#145343] dark:bg-emerald-600 -z-10"
                     />
                   )}
-                  Live এখন
+                  {t('Live Now', 'Live এখন')}
                 </button>
                 <button
                   type="button"
@@ -1903,7 +1910,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     />
                   )}
                   <CalendarClock className="w-3.5 h-3.5" />
-                  <span>অন্য সময়</span>
+                  <span>{t('Other Time', 'অন্য সময়')}</span>
                 </button>
               </div>
             </div>
@@ -1925,10 +1932,10 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     <div className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-white flex items-center gap-2 flex-wrap">
                       <span>
                         {todayDayStatus.mode === 'exam_day'
-                          ? 'Exam Day Notice · নিয়মিত শ্রেণি কার্যক্রম বন্ধ'
+                          ? t('Exam Day Notice · Regular Classes Off', 'Exam Day Notice · নিয়মিত শ্রেণি কার্যক্রম বন্ধ')
                           : todayDayStatus.mode === 'event_day'
-                          ? 'Campus Event Day · নিয়মিত শ্রেণি কার্যক্রম বন্ধ'
-                          : 'আজ শ্রেণি কার্যক্রম বন্ধ (Class Off)'}
+                          ? t('Campus Event Day · Regular Classes Off', 'Campus Event Day · নিয়মিত শ্রেণি কার্যক্রম বন্ধ')
+                          : t('Classes Off Today', 'আজ শ্রেণি কার্যক্রম বন্ধ (Class Off)')}
                       </span>
                       {todayDayStatus.reasonLabel && (
                         <>
@@ -1950,12 +1957,15 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                       )}
                     </div>
                     <div className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
-                      <span>{liveDateFormatted}</span>
+                      <span>{isBn ? liveDateFormatted : liveDateEnFormatted}</span>
                       {nextRegularClassInfo && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="font-semibold text-[#145343] dark:text-emerald-400">
-                            পরবর্তী নিয়মিত ক্লাস: {nextRegularClassInfo.formattedBn}
+                            {t(
+                              `Next Regular Class: ${nextRegularClassInfo.formattedEn}`,
+                              `পরবর্তী নিয়মিত ক্লাস: ${nextRegularClassInfo.formattedBn}`
+                            )}
                           </span>
                         </>
                       )}

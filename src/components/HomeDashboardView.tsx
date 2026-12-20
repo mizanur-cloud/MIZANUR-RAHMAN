@@ -42,7 +42,9 @@ import {
 } from '../types';
 import { WorkspaceTab } from './Navbar';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
+import { SingleLineFitText } from './SingleLineFitText';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { buildParsedWindows, JS_DAY_TO_ENUM } from '../services/livePeriodClock';
 import { getLocalDateStr } from '../services/workloadService';
 import { getCalendarSeedForDate } from '../data/academicCalendarRegistry';
@@ -131,8 +133,8 @@ function formatClockWithSeconds(date: Date): string {
   });
 }
 
-function formatEnglishDate(date: Date): string {
-  return date.toLocaleDateString('en-US', {
+function formatDisplayDate(date: Date, isBn: boolean): string {
+  return date.toLocaleDateString(isBn ? 'bn-BD' : 'en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -149,12 +151,22 @@ function formatCountdown(totalSeconds: number): string {
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
+const BN_DAY_MAP: Record<DayOfWeek, string> = {
+  Sunday: 'রবিবার',
+  Monday: 'সোমবার',
+  Tuesday: 'মঙ্গলবার',
+  Wednesday: 'বুধবার',
+  Thursday: 'বৃহস্পতিবার',
+  Friday: 'শুক্রবার',
+  Saturday: 'শনিবার',
+};
+
 function findNextActiveClassDate(params: {
   fromDate: Date;
   offDateSet: Set<string>;
   calendarOverrides?: Record<string, AcademicCalendarDayOverride>;
   workingDays: DayOfWeek[];
-}): { dateKey: string; dayEnum: DayOfWeek; formattedEn: string } | null {
+}): { dateKey: string; dayEnum: DayOfWeek; formattedEn: string; formattedBn: string } | null {
   const cursor = new Date(
     params.fromDate.getFullYear(),
     params.fromDate.getMonth(),
@@ -175,6 +187,11 @@ function findNextActiveClassDate(params: {
         dateKey: key,
         dayEnum: JS_DAY_TO_ENUM[cursor.getDay()],
         formattedEn: cursor.toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+        }),
+        formattedBn: cursor.toLocaleDateString('bn-BD', {
           weekday: 'short',
           month: 'short',
           day: 'numeric',
@@ -218,6 +235,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   onOpenLogin,
 }) => {
   const { isMobileView } = useViewMode();
+  const { isBn, t } = useLanguage();
   const [now, setNow] = useState<Date>(() => new Date());
 
   // Tick every second so live clock seconds and countdown remain exact
@@ -249,12 +267,18 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     const eff = seed ? resolveEffectiveCalendarDay(seed, calendarOverrides?.[todayStr]) : null;
     const rawEventLabel = eff ? eff.secondary?.label || eff.primary.label || null : null;
 
+    const displayEventLabel = (fallbackEn: string, fallbackBn: string) => {
+      if (!rawEventLabel) return t(fallbackEn, fallbackBn);
+      return isBn ? rawEventLabel : toEnglishText(rawEventLabel, fallbackEn);
+    };
+
     if (!isTodayWorkingDay) {
+      const bnDay = BN_DAY_MAP[currentDayEnum];
       return {
         mode: 'holiday',
         reasonLabel: rawEventLabel
-          ? toEnglishText(rawEventLabel, `${currentDayEnum} · Weekly Off`)
-          : `${currentDayEnum} · Weekly Off`,
+          ? displayEventLabel(`${currentDayEnum} · Weekly Off`, `${bnDay} · সাপ্তাহিক ছুটি`)
+          : t(`${currentDayEnum} · Weekly Off`, `${bnDay} · সাপ্তাহিক ছুটি`),
         rawEventNote: null,
       };
     }
@@ -271,13 +295,19 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         if (isOliveExam && !isHolidayColor) {
           return {
             mode: 'exam_day',
-            reasonLabel: toEnglishText(rawEventLabel, 'Scheduled Exam Day (Regular Classes Off)'),
+            reasonLabel: displayEventLabel(
+              'Scheduled Exam Day (Regular Classes Off)',
+              'নির্ধারিত পরীক্ষার দিন (নিয়মিত ক্লাস বন্ধ)'
+            ),
             rawEventNote: null,
           };
         }
         return {
           mode: 'holiday',
-          reasonLabel: toEnglishText(rawEventLabel, 'Academic Calendar Holiday (Class Off)'),
+          reasonLabel: displayEventLabel(
+            'Academic Calendar Holiday (Class Off)',
+            'একাডেমিক ক্যালেন্ডার ছুটি (ক্লাস বন্ধ)'
+          ),
           rawEventNote: null,
         };
       }
@@ -286,14 +316,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         return {
           mode: 'regular_class',
           reasonLabel: null,
-          rawEventNote: rawEventLabel ? toEnglishText(rawEventLabel, '') || null : null,
+          rawEventNote: rawEventLabel
+            ? isBn
+              ? rawEventLabel
+              : toEnglishText(rawEventLabel, '') || null
+            : null,
         };
       }
 
       if (isOliveExam) {
         return {
           mode: 'exam_day',
-          reasonLabel: toEnglishText(rawEventLabel, 'Scheduled Exam Day (Regular Classes Off)'),
+          reasonLabel: displayEventLabel(
+            'Scheduled Exam Day (Regular Classes Off)',
+            'নির্ধারিত পরীক্ষার দিন (নিয়মিত ক্লাস বন্ধ)'
+          ),
           rawEventNote: null,
         };
       }
@@ -301,14 +338,20 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       if (isHolidayColor) {
         return {
           mode: 'holiday',
-          reasonLabel: toEnglishText(rawEventLabel, 'Academic Calendar Holiday (Class Off)'),
+          reasonLabel: displayEventLabel(
+            'Academic Calendar Holiday (Class Off)',
+            'একাডেমিক ক্যালেন্ডার ছুটি (ক্লাস বন্ধ)'
+          ),
           rawEventNote: null,
         };
       }
 
       return {
         mode: 'event_day',
-        reasonLabel: toEnglishText(rawEventLabel, 'Campus Event (Regular Classes Off)'),
+        reasonLabel: displayEventLabel(
+          'Campus Event (Regular Classes Off)',
+          'ক্যাম্পাস ইভেন্ট (নিয়মিত ক্লাস বন্ধ)'
+        ),
         rawEventNote: null,
       };
     }
@@ -316,7 +359,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     if (isTodayCalendarOffDay) {
       return {
         mode: 'holiday',
-        reasonLabel: 'Academic Calendar Holiday (Class Off)',
+        reasonLabel: t(
+          'Academic Calendar Holiday (Class Off)',
+          'একাডেমিক ক্যালেন্ডার ছুটি (ক্লাস বন্ধ)'
+        ),
         rawEventNote: null,
       };
     }
@@ -326,7 +372,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       reasonLabel: null,
       rawEventNote: null,
     };
-  }, [todayStr, calendarOverrides, isTodayWorkingDay, isTodayCalendarOffDay, currentDayEnum]);
+  }, [todayStr, calendarOverrides, isTodayWorkingDay, isTodayCalendarOffDay, currentDayEnum, isBn, t]);
 
   const isSchoolOpenToday = todayDayStatus.mode === 'regular_class';
 
@@ -372,27 +418,30 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     );
   }, [isSchoolOpenToday, parsedWindows, liveWindow, nowMinutesFloat]);
 
-  const currentPeriodLabelEn = useMemo(
-    () =>
-      liveWindow
-        ? toEnglishText(
-            liveWindow.period.label,
-            liveWindow.period.isBreak ? 'Tiffin Break' : `Period ${liveWindow.period.periodIndex}`
-          )
-        : null,
-    [liveWindow]
-  );
+  const currentPeriodLabel = useMemo(() => {
+    if (!liveWindow) return null;
+    if (isBn) {
+      return (
+        liveWindow.period.label ||
+        (liveWindow.period.isBreak ? 'টিফিন বিরতি' : `পিরিয়ড ${liveWindow.period.periodIndex}`)
+      );
+    }
+    return toEnglishText(
+      liveWindow.period.label,
+      liveWindow.period.isBreak ? 'Tiffin Break' : `Period ${liveWindow.period.periodIndex}`
+    );
+  }, [liveWindow, isBn]);
 
-  const nextPeriodLabelEn = useMemo(
-    () =>
-      nextUpcomingWindow
-        ? toEnglishText(
-            nextUpcomingWindow.period.label,
-            `Period ${nextUpcomingWindow.period.periodIndex}`
-          )
-        : null,
-    [nextUpcomingWindow]
-  );
+  const nextPeriodLabel = useMemo(() => {
+    if (!nextUpcomingWindow) return null;
+    if (isBn) {
+      return nextUpcomingWindow.period.label || `পিরিয়ড ${nextUpcomingWindow.period.periodIndex}`;
+    }
+    return toEnglishText(
+      nextUpcomingWindow.period.label,
+      `Period ${nextUpcomingWindow.period.periodIndex}`
+    );
+  }, [nextUpcomingWindow, isBn]);
 
   // Live class & teacher snapshot derived strictly from Routine + Calendar + Absence records
   const liveMetrics = useMemo(() => {
@@ -515,18 +564,32 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   // Status pod synced to Academic Calendar + live bell seconds countdown
   const podStatus = useMemo(() => {
     if (todayDayStatus.mode === 'exam_day') {
-      return { label: 'Exam Day', value: 'Active', tone: 'text-amber-300' };
+      return {
+        label: t('Exam Day', 'পরীক্ষার দিন'),
+        value: t('Active', 'চলমান'),
+        tone: 'text-amber-300',
+      };
     }
     if (todayDayStatus.mode === 'holiday') {
-      return { label: 'Holiday', value: 'Off Day', tone: 'text-rose-300' };
+      return {
+        label: t('Holiday', 'ছুটি'),
+        value: t('Off Day', 'বন্ধ'),
+        tone: 'text-rose-300',
+      };
     }
     if (todayDayStatus.mode === 'event_day') {
-      return { label: 'Event Day', value: 'No Class', tone: 'text-sky-300' };
+      return {
+        label: t('Event Day', 'ক্যাম্পাস ইভেন্ট'),
+        value: t('No Class', 'ক্লাস বন্ধ'),
+        tone: 'text-sky-300',
+      };
     }
     if (liveWindow) {
       const remainSec = Math.max(0, liveWindow.endMinutes * 60 - nowSecondsSinceMidnight);
       return {
-        label: liveWindow.period.isBreak ? 'Break Left' : 'Remaining',
+        label: liveWindow.period.isBreak
+          ? t('Break Left', 'বিরতি বাকি')
+          : t('Remaining', 'বাকি সময়'),
         value: formatCountdown(remainSec),
         tone: liveWindow.period.isBreak ? 'text-amber-300' : 'text-[#e5b95c]',
       };
@@ -534,35 +597,52 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     if (nextUpcomingWindow) {
       const startSec = Math.max(0, nextUpcomingWindow.startMinutes * 60 - nowSecondsSinceMidnight);
       return {
-        label: 'Starts In',
+        label: t('Starts In', 'শুরু হবে'),
         value: formatCountdown(startSec),
         tone: 'text-[#e5b95c]',
       };
     }
     return {
-      label: 'Today',
-      value: `${liveMetrics.todayTotalPeriods} slots`,
+      label: t('Today', 'আজ'),
+      value: isBn
+        ? `${liveMetrics.todayTotalPeriods} টি ক্লাস`
+        : `${liveMetrics.todayTotalPeriods} slots`,
       tone: 'text-emerald-300',
     };
-  }, [todayDayStatus.mode, liveWindow, nextUpcomingWindow, nowSecondsSinceMidnight, liveMetrics.todayTotalPeriods]);
+  }, [
+    todayDayStatus.mode,
+    liveWindow,
+    nextUpcomingWindow,
+    nowSecondsSinceMidnight,
+    liveMetrics.todayTotalPeriods,
+    isBn,
+    t,
+  ]);
 
   // Concise status strip sentence strictly reflecting Academic Calendar & Routine
   const statusText = useMemo(() => {
     if (!isSchoolOpenToday) {
-      const reason = todayDayStatus.reasonLabel || 'Classes Off';
-      return nextRegularClassInfo
-        ? `${reason} · Next Class: ${nextRegularClassInfo.formattedEn} (${liveMetrics.nextClassEntriesCount} periods)`
-        : reason;
+      const reason = todayDayStatus.reasonLabel || t('Classes Off', 'ক্লাস বন্ধ');
+      if (!nextRegularClassInfo) return reason;
+      return isBn
+        ? `${reason} · পরবর্তী ক্লাস: ${nextRegularClassInfo.formattedBn} (${liveMetrics.nextClassEntriesCount}টি পিরিয়ড)`
+        : `${reason} · Next Class: ${nextRegularClassInfo.formattedEn} (${liveMetrics.nextClassEntriesCount} periods)`;
     }
     if (liveWindow) {
       const remainSec = Math.max(0, liveWindow.endMinutes * 60 - nowSecondsSinceMidnight);
-      const base = `${currentPeriodLabelEn} (${liveWindow.period.startTime} – ${liveWindow.period.endTime}) · ${formatCountdown(remainSec)} left`;
+      const base = isBn
+        ? `${currentPeriodLabel} (${liveWindow.period.startTime} – ${liveWindow.period.endTime}) · বাকি ${formatCountdown(remainSec)}`
+        : `${currentPeriodLabel} (${liveWindow.period.startTime} – ${liveWindow.period.endTime}) · ${formatCountdown(remainSec)} left`;
       return todayDayStatus.rawEventNote ? `${base} · ${todayDayStatus.rawEventNote}` : base;
     }
     if (nextUpcomingWindow) {
-      return `Next: ${nextPeriodLabelEn} at ${nextUpcomingWindow.period.startTime} · ${liveMetrics.todayTotalPeriods} periods scheduled today`;
+      return isBn
+        ? `পরবর্তী: ${nextPeriodLabel} (${nextUpcomingWindow.period.startTime}) · আজ মোট ${liveMetrics.todayTotalPeriods}টি পিরিয়ড`
+        : `Next: ${nextPeriodLabel} at ${nextUpcomingWindow.period.startTime} · ${liveMetrics.todayTotalPeriods} periods scheduled today`;
     }
-    return `Classes finished for today · ${liveMetrics.todayTotalPeriods} periods in ${currentDayEnum} routine`;
+    return isBn
+      ? `আজকের ক্লাস শেষ · ${BN_DAY_MAP[currentDayEnum]} রুটিনে মোট ${liveMetrics.todayTotalPeriods}টি পিরিয়ড`
+      : `Classes finished for today · ${liveMetrics.todayTotalPeriods} periods in ${currentDayEnum} routine`;
   }, [
     isSchoolOpenToday,
     todayDayStatus,
@@ -570,11 +650,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     liveMetrics.nextClassEntriesCount,
     liveMetrics.todayTotalPeriods,
     liveWindow,
-    currentPeriodLabelEn,
+    currentPeriodLabel,
     nextUpcomingWindow,
-    nextPeriodLabelEn,
+    nextPeriodLabel,
     nowSecondsSinceMidnight,
     currentDayEnum,
+    isBn,
+    t,
   ]);
 
   const totalIssues = errorCount + warningCount;
@@ -588,47 +670,47 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       return [
         {
           id: 'auto-gen',
-          label: 'Auto-Fill Routine',
-          sub: 'Smart generator',
+          label: t('Auto-Fill Routine', 'অটো রুটিন তৈরি'),
+          sub: t('Smart generator', 'স্মার্ট জেনারেটর'),
           icon: Wand2,
           iconCls: 'text-[#145343] dark:text-emerald-400',
           onClick: onOpenAutoGenerate,
         },
         {
           id: 'classes-mgmt',
-          label: 'Classes & Sections',
-          sub: `${classes.length} classes`,
+          label: t('Classes & Sections', 'শ্রেণি ও শাখা'),
+          sub: isBn ? `${classes.length}টি শ্রেণি` : `${classes.length} classes`,
           icon: BookOpen,
           iconCls: 'text-teal-700 dark:text-teal-400',
           onClick: onOpenClassMgmt,
         },
         {
           id: 'teachers-mgmt',
-          label: 'Teachers List',
-          sub: `${teachers.length} faculty`,
+          label: t('Teachers List', 'শিক্ষক তালিকা'),
+          sub: isBn ? `${teachers.length} জন শিক্ষক` : `${teachers.length} faculty`,
           icon: UserCheck,
           iconCls: 'text-[#145343] dark:text-emerald-400',
           onClick: onOpenTeacherMgmt,
         },
         {
           id: 'subjects-mgmt',
-          label: 'Subjects & Quotas',
-          sub: `${subjects.length} subjects`,
+          label: t('Subjects & Quotas', 'বিষয় ও কোটা'),
+          sub: isBn ? `${subjects.length}টি বিষয়` : `${subjects.length} subjects`,
           icon: Layers,
           iconCls: 'text-amber-700 dark:text-amber-400',
           onClick: onOpenSubjectMgmt,
         },
         {
           id: 'import',
-          label: 'Smart Import',
-          sub: 'File or photo',
+          label: t('Smart Import', 'স্মার্ট ইম্পোর্ট'),
+          sub: t('File or photo', 'ফাইল বা ছবি'),
           icon: UploadCloud,
           iconCls: 'text-emerald-700 dark:text-emerald-400',
           onClick: onOpenSmartImport,
         },
         {
           id: 'export',
-          label: 'Export Center',
+          label: t('Export Center', 'এক্সপোর্ট সেন্টার'),
           sub: 'PDF / Word / Excel',
           icon: Download,
           iconCls: 'text-[#145343] dark:text-emerald-400',
@@ -636,8 +718,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         },
         {
           id: 'settings',
-          label: 'Bell & Backup',
-          sub: 'Schedule settings',
+          label: t('Bell & Backup', 'ঘণ্টা ও ব্যাকআপ'),
+          sub: t('Schedule settings', 'সময়সূচি সেটিংস'),
           icon: SettingsIcon,
           iconCls: 'text-stone-600 dark:text-slate-300',
           onClick: onOpenSettings,
@@ -648,7 +730,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     return [
       {
         id: 'export',
-        label: 'Download Routine',
+        label: t('Download Routine', 'রুটিন ডাউনলোড'),
         sub: 'PDF / Word / Excel',
         icon: Download,
         iconCls: 'text-[#145343] dark:text-emerald-400',
@@ -656,16 +738,16 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       },
       {
         id: 'print',
-        label: 'Print View',
-        sub: 'A4 print ready',
+        label: t('Print View', 'প্রিন্ট ভিউ'),
+        sub: t('A4 print ready', 'A4 প্রিন্ট রেডি'),
         icon: Printer,
         iconCls: 'text-stone-600 dark:text-slate-300',
         onClick: () => window.print(),
       },
       {
         id: 'help',
-        label: 'Install App & Guide',
-        sub: 'PWA & help docs',
+        label: t('Install App & Guide', 'অ্যাপ ও সহায়িকা'),
+        sub: t('PWA & help docs', 'PWA ও গাইডলাইন'),
         icon: HelpCircle,
         iconCls: 'text-teal-700 dark:text-teal-400',
         onClick: onOpenHelpAndInstall,
@@ -674,8 +756,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         ? [
             {
               id: 'login',
-              label: 'Admin Login',
-              sub: 'Edit & proxy access',
+              label: t('Admin Login', 'এডমিন লগইন'),
+              sub: t('Edit & proxy access', 'এডিট ও প্রক্সি অ্যাক্সেস'),
               icon: LogIn,
               iconCls: 'text-amber-700 dark:text-amber-400',
               onClick: onOpenLogin,
@@ -686,6 +768,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   }, [
     canEdit,
     isAuthenticated,
+    isBn,
+    t,
     classes.length,
     teachers.length,
     subjects.length,
@@ -701,14 +785,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   ]);
 
   const calendarCardStatusText = useMemo(() => {
-    if (todayDayStatus.mode === 'exam_day') return 'Exam Day Today';
-    if (todayDayStatus.mode === 'holiday') return 'Closed Today';
-    if (todayDayStatus.mode === 'event_day') return 'Event Today';
-    return 'Classes Open Today';
-  }, [todayDayStatus.mode]);
+    if (todayDayStatus.mode === 'exam_day') return t('Exam Day Today', 'আজ পরীক্ষার দিন');
+    if (todayDayStatus.mode === 'holiday') return t('Closed Today', 'আজ ছুটি');
+    if (todayDayStatus.mode === 'event_day') return t('Event Today', 'আজ ক্যাম্পাস ইভেন্ট');
+    return t('Classes Open Today', 'আজ ক্লাস চালু');
+  }, [todayDayStatus.mode, t]);
 
   return (
-    <div className="space-y-5">
+    <div className={isMobileView ? 'space-y-4' : 'space-y-5'}>
       {/* Row 1: Institutional School Header matching Live Monitor Style */}
       <motion.section
         initial={{ opacity: 0, y: 10 }}
@@ -717,33 +801,49 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         className={`${BLOCK_SURFACE_BASE} overflow-hidden shadow-[0_12px_34px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_-20px_rgba(0,0,0,0.68)]`}
       >
         <div
-          className={`px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200/80 dark:border-slate-800/85 flex justify-between gap-3.5 ${
-            isMobileView ? 'flex-col' : 'flex-col lg:flex-row lg:items-center'
+          className={`border-b border-stone-200/80 dark:border-slate-800/85 flex justify-between ${
+            isMobileView
+              ? 'px-3.5 py-3 flex-col gap-3'
+              : 'px-4 sm:px-5 py-3.5 sm:py-4 flex-col lg:flex-row lg:items-center gap-3.5'
           }`}
         >
-          {/* Left: Crest Logo + Highlighted School Name & Institutional Information */}
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <SchoolCrestLogo className="w-11 h-11 sm:w-13 sm:h-13 shrink-0" />
+          {/* Left: Crest Logo + Highlighted Single-Line School Name & Institutional Information */}
+          <div className={`flex items-center min-w-0 ${isMobileView ? 'gap-2.5' : 'gap-3 sm:gap-3.5'}`}>
+            <SchoolCrestLogo
+              className={
+                isMobileView
+                  ? 'w-10 h-10 shrink-0'
+                  : 'w-10 h-10 sm:w-12 sm:h-12 lg:w-13 lg:h-13 shrink-0'
+              }
+            />
             <div className="min-w-0 flex-1">
-              <h1 className="text-base sm:text-xl lg:text-[23px] font-extrabold text-stone-900 dark:text-white tracking-tight leading-snug break-words">
-                {englishSchoolName}
-              </h1>
-              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+              <SingleLineFitText
+                text={englishSchoolName}
+                as="h1"
+                minPx={10}
+                maxPx={isMobileView ? 15.5 : 22.5}
+                className="font-extrabold text-stone-900 dark:text-white tracking-[-0.025em]"
+              />
+              <div
+                className={`flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-stone-500 dark:text-slate-400 mt-0.5 ${
+                  isMobileView ? 'text-[10.5px]' : 'text-[10.5px] sm:text-xs sm:gap-x-2'
+                }`}
+              >
                 <span className="font-bold text-[#145343] dark:text-emerald-400">
-                  Academic Portal
+                  {t('Academic Portal', 'একাডেমিক পোর্টাল')}
                 </span>
                 <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
                   ·
                 </span>
                 <span className="font-medium text-stone-600 dark:text-slate-300">
-                  Session {selectedCalendarYear}
+                  {t(`Session ${selectedCalendarYear}`, `শিক্ষাবর্ষ ${selectedCalendarYear}`)}
                 </span>
                 {settings.schoolEiin && (
                   <>
                     <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
                       ·
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums">
+                    <span className="font-mono text-[10px] sm:text-[11px] tabular-nums">
                       EIIN: {settings.schoolEiin}
                     </span>
                   </>
@@ -753,14 +853,18 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     <span className="text-stone-300 dark:text-slate-700" aria-hidden="true">
                       ·
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums">
+                    <span className="font-mono text-[10px] sm:text-[11px] tabular-nums">
                       Code: {settings.schoolCode}
                     </span>
                   </>
                 )}
               </div>
               {(settings.schoolAddress || settings.principalName) && (
-                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-stone-500 dark:text-slate-400 mt-0.5">
+                <div
+                  className={`flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-stone-500 dark:text-slate-400 mt-0.5 ${
+                    isMobileView ? 'text-[10px]' : 'text-[10.5px] sm:text-[11px] sm:gap-x-2'
+                  }`}
+                >
                   {settings.schoolAddress && (
                     <span className="truncate max-w-full">{settings.schoolAddress}</span>
                   )}
@@ -770,8 +874,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     </span>
                   )}
                   {settings.principalName && (
-                    <span className="font-medium text-stone-600 dark:text-slate-300">
-                      Principal: {settings.principalName}
+                    <span className="font-medium text-stone-600 dark:text-slate-300 truncate max-w-full">
+                      {t('Principal', 'অধ্যক্ষ')}: {settings.principalName}
                     </span>
                   )}
                 </div>
@@ -780,22 +884,32 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           </div>
 
           {/* Right: Unified Digital Clock (with Seconds) & Status Pod */}
-          <div className="px-3.5 py-2.5 rounded-xl bg-gradient-to-br from-[#0e2d24] to-[#081a15] dark:from-[#09211a] dark:to-[#061118] border border-[#1f5143]/80 dark:border-emerald-500/30 text-white flex items-center justify-between sm:justify-start gap-3.5 shrink-0 shadow-xs">
-            <div>
+          <div
+            className={`rounded-xl bg-gradient-to-br from-[#0e2d24] to-[#081a15] dark:from-[#09211a] dark:to-[#061118] border border-[#1f5143]/80 dark:border-emerald-500/30 text-white flex items-center justify-between sm:justify-start shrink-0 shadow-xs ${
+              isMobileView ? 'px-3 py-2 gap-3' : 'px-3.5 py-2.5 gap-3.5'
+            }`}
+          >
+            <div className="min-w-0">
               <div className="text-[10px] font-mono text-emerald-200/80 tabular-nums whitespace-nowrap">
-                BDT · {formatEnglishDate(now)}
+                BDT · {formatDisplayDate(now, isBn)}
               </div>
-              <div className="text-lg sm:text-xl font-mono font-bold text-white tabular-nums tracking-tight leading-tight mt-0.5 whitespace-nowrap">
+              <div
+                className={`font-mono font-bold text-white tabular-nums tracking-tight leading-tight mt-0.5 whitespace-nowrap ${
+                  isMobileView ? 'text-[17px]' : 'text-lg sm:text-xl'
+                }`}
+              >
                 {formatClockWithSeconds(now)}
               </div>
             </div>
-            <div className="w-px h-8 bg-emerald-400/20 shrink-0" aria-hidden="true" />
-            <div className="text-right sm:text-left">
+            <div className="w-px h-7 sm:h-8 bg-emerald-400/20 shrink-0" aria-hidden="true" />
+            <div className="text-right sm:text-left shrink-0">
               <div className="text-[10px] font-semibold text-emerald-200/80 whitespace-nowrap">
                 {podStatus.label}
               </div>
               <div
-                className={`text-base sm:text-lg font-mono font-extrabold tabular-nums leading-tight mt-0.5 whitespace-nowrap ${podStatus.tone}`}
+                className={`font-mono font-extrabold tabular-nums leading-tight mt-0.5 whitespace-nowrap ${
+                  isMobileView ? 'text-[15px]' : 'text-base sm:text-lg'
+                } ${podStatus.tone}`}
               >
                 {podStatus.value}
               </div>
@@ -804,31 +918,45 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         </div>
 
         {/* Academic Calendar & Routine Status Strip */}
-        <div className="px-4 sm:px-5 py-2.5 bg-[#f7f5f0]/75 dark:bg-[#08101a]/70 flex items-center justify-between gap-3 flex-wrap text-xs">
-          <div className="flex items-center gap-1.5 text-stone-700 dark:text-slate-200 font-medium min-w-0">
+        <div
+          className={`bg-[#f7f5f0]/75 dark:bg-[#08101a]/70 flex items-center justify-between gap-2.5 ${
+            isMobileView
+              ? 'px-3.5 py-2 text-[11px]'
+              : 'px-4 sm:px-5 py-2.5 text-xs flex-wrap'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 text-stone-700 dark:text-slate-200 font-medium min-w-0 flex-1">
             <Clock className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400 shrink-0" />
             <span className="truncate">{statusText}</span>
           </div>
-          <div className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-slate-400 font-medium shrink-0">
-            {currentDayEnum} · {todayStr}
+          <div
+            className={`font-mono tabular-nums text-stone-500 dark:text-slate-400 font-medium shrink-0 ${
+              isMobileView ? 'text-[10px]' : 'text-[11px]'
+            }`}
+          >
+            {isMobileView
+              ? todayStr
+              : `${isBn ? BN_DAY_MAP[currentDayEnum] : currentDayEnum} · ${todayStr}`}
           </div>
         </div>
       </motion.section>
 
       {/* Row 2: Priority Focus Bento Grid */}
-      <section aria-label="Core Features">
+      <section aria-label={t('Core Features', 'প্রধান ফিচারসমূহ')}>
         <div className="flex items-center justify-between px-0.5 mb-2.5">
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-            Core Features
+            {t('Core Features', 'প্রধান ফিচারসমূহ')}
           </h2>
           <span className="text-[11px] text-stone-500 dark:text-slate-400 font-mono tabular-nums">
-            {classes.length} classes · {teachers.length} teachers · {entries.length} periods
+            {isBn
+              ? `${classes.length}টি শ্রেণি · ${teachers.length} জন শিক্ষক · ${entries.length}টি পিরিয়ড`
+              : `${classes.length} classes · ${teachers.length} teachers · ${entries.length} periods`}
           </span>
         </div>
 
         <div
-          className={`grid gap-4 ${
-            isMobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-12'
+          className={`grid ${
+            isMobileView ? 'grid-cols-1 gap-3' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4'
           }`}
         >
           {/* Hero Focus Block: Live Monitor */}
@@ -847,14 +975,76 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               }
             }}
             className={`${
-              isMobileView ? '' : 'md:col-span-2 lg:col-span-6'
-            } group rounded-2xl border border-[#bfd5cc] dark:border-emerald-500/28 bg-[#eef5f2]/92 dark:bg-[#0d1d1c]/88 backdrop-blur-md p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors duration-200 hover:border-[#145343]/60 dark:hover:border-emerald-400/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#145343] dark:focus-visible:ring-emerald-400`}
+              isMobileView ? 'p-4 gap-4' : 'md:col-span-2 lg:col-span-6 p-5 sm:p-6 gap-5'
+            } group rounded-2xl border border-[#bfd5cc] dark:border-emerald-500/28 bg-[#eef5f2]/92 dark:bg-[#0d1d1c]/88 backdrop-blur-md flex flex-col justify-between transition-colors duration-200 hover:border-[#145343]/60 dark:hover:border-emerald-400/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#145343] dark:focus-visible:ring-emerald-400`}
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#145343] dark:bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                    <Radio className="w-5 h-5" />
+                  <div className="relative w-10 h-10 shrink-0">
+                    {/* Soft pulsing glow halo */}
+                    <motion.span
+                      aria-hidden="true"
+                      animate={{
+                        scale: [1, 1.24, 1],
+                        opacity: [0.45, 0.12, 0.45],
+                      }}
+                      transition={{
+                        duration: 2.2,
+                        repeat: Infinity,
+                        ease: 'easeInOut',
+                      }}
+                      className={`absolute -inset-1 rounded-2xl blur-[4px] pointer-events-none ${
+                        todayDayStatus.mode === 'exam_day' || liveWindow?.period.isBreak
+                          ? 'bg-amber-400/70 dark:bg-amber-400/55'
+                          : todayDayStatus.mode === 'holiday'
+                          ? 'bg-rose-400/65 dark:bg-rose-400/50'
+                          : todayDayStatus.mode === 'event_day'
+                          ? 'bg-sky-400/70 dark:bg-sky-400/55'
+                          : 'bg-emerald-500/70 dark:bg-emerald-400/60'
+                      }`}
+                    />
+                    <div
+                      className={`relative w-10 h-10 rounded-xl text-white flex items-center justify-center shadow-[0_0_16px_rgba(20,83,67,0.35)] dark:shadow-[0_0_18px_rgba(52,211,153,0.32)] ${
+                        todayDayStatus.mode === 'exam_day'
+                          ? 'bg-amber-600 dark:bg-amber-500 shadow-[0_0_16px_rgba(217,119,6,0.35)]'
+                          : todayDayStatus.mode === 'holiday'
+                          ? 'bg-rose-600 dark:bg-rose-500 shadow-[0_0_16px_rgba(225,29,72,0.3)]'
+                          : todayDayStatus.mode === 'event_day'
+                          ? 'bg-sky-600 dark:bg-sky-500 shadow-[0_0_16px_rgba(2,132,199,0.35)]'
+                          : 'bg-[#145343] dark:bg-emerald-600'
+                      }`}
+                    >
+                      <Radio className="w-5 h-5" />
+                    </div>
+                    {/* Crisp pulsing indicator dot */}
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5"
+                    >
+                      <span
+                        className={`motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                          todayDayStatus.mode === 'exam_day' || liveWindow?.period.isBreak
+                            ? 'bg-amber-400'
+                            : todayDayStatus.mode === 'holiday'
+                            ? 'bg-rose-400'
+                            : todayDayStatus.mode === 'event_day'
+                            ? 'bg-sky-400'
+                            : 'bg-emerald-400'
+                        }`}
+                      />
+                      <span
+                        className={`relative inline-flex rounded-full h-2.5 w-2.5 ring-2 ring-[#eef5f2] dark:ring-[#0d1d1c] ${
+                          todayDayStatus.mode === 'exam_day' || liveWindow?.period.isBreak
+                            ? 'bg-amber-400'
+                            : todayDayStatus.mode === 'holiday'
+                            ? 'bg-rose-400'
+                            : todayDayStatus.mode === 'event_day'
+                            ? 'bg-sky-400'
+                            : 'bg-emerald-400'
+                        }`}
+                      />
+                    </span>
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-white leading-tight truncate">
@@ -863,9 +1053,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     <p className="text-xs text-[#145343] dark:text-emerald-300/90 font-medium mt-0.5 truncate">
                       {isSchoolOpenToday
                         ? liveWindow
-                          ? `Now: ${currentPeriodLabelEn}`
-                          : 'Synced with Academic Calendar & Routine'
-                        : todayDayStatus.reasonLabel || 'Academic Calendar Off Day'}
+                          ? `${t('Now', 'এখন')}: ${currentPeriodLabel}`
+                          : t(
+                              'Synced with Academic Calendar & Routine',
+                              'একাডেমিক ক্যালেন্ডার ও রুটিনের সাথে সংযুক্ত'
+                            )
+                        : todayDayStatus.reasonLabel ||
+                          t('Academic Calendar Off Day', 'একাডেমিক ক্যালেন্ডার বন্ধ')}
                     </p>
                   </div>
                 </div>
@@ -874,17 +1068,25 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
               <p className="text-xs text-stone-700 dark:text-slate-300 leading-relaxed max-w-xl">
                 {isSchoolOpenToday
-                  ? 'Track running classes, assigned subjects, substitute coverage, and available teachers in real time.'
+                  ? t(
+                      'Track running classes, assigned subjects, substitute coverage, and available teachers in real time.',
+                      'চলমান ক্লাস, নির্ধারিত বিষয়, প্রক্সি শিক্ষক ও ফ্রি শিক্ষকদের তালিকা লাইভ পর্যবেক্ষণ করুন।'
+                    )
                   : nextRegularClassInfo
-                  ? `Regular classes are suspended today according to the Academic Calendar. Next scheduled routine day is ${nextRegularClassInfo.formattedEn}.`
-                  : 'View the live classroom board, daily exam schedule, and campus announcements synced with the calendar.'}
+                  ? isBn
+                    ? `একাডেমিক ক্যালেন্ডার অনুযায়ী আজ নিয়মিত ক্লাস বন্ধ। পরবর্তী নির্ধারিত ক্লাস: ${nextRegularClassInfo.formattedBn}।`
+                    : `Regular classes are suspended today according to the Academic Calendar. Next scheduled routine day is ${nextRegularClassInfo.formattedEn}.`
+                  : t(
+                      'View the live classroom board, daily exam schedule, and campus announcements synced with the calendar.',
+                      'ক্যালেন্ডারের সাথে সংযুক্ত লাইভ ক্লাসরুম বোর্ড, পরীক্ষার সময়সূচি ও ক্যাম্পাস নোটিশ দেখুন।'
+                    )}
               </p>
 
               {/* Progress hairline for active bell window */}
               {liveWindow && isSchoolOpenToday && (
                 <div className="space-y-1.5 pt-0.5">
                   <div className="flex items-center justify-between text-[11px] font-medium text-stone-600 dark:text-slate-300">
-                    <span>{currentPeriodLabelEn}</span>
+                    <span>{currentPeriodLabel}</span>
                     <span className="font-mono tabular-nums">
                       {liveWindow.period.startTime} – {liveWindow.period.endTime}
                     </span>
@@ -904,10 +1106,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 <div>
                   <div className="text-[11px] text-stone-600 dark:text-slate-400">
                     {!isSchoolOpenToday
-                      ? 'Next Day Slots'
+                      ? t('Next Day Slots', 'পরবর্তী দিনের ক্লাস')
                       : liveMetrics.activePeriodIndex !== null
-                      ? 'Running Now'
-                      : "Today's Slots"}
+                      ? t('Running Now', 'এখন চলছে')
+                      : t("Today's Slots", 'আজকের ক্লাস')}
                   </div>
                   <div className="font-mono text-xl sm:text-2xl font-bold text-stone-900 dark:text-white tabular-nums mt-0.5">
                     {!isSchoolOpenToday
@@ -919,7 +1121,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 </div>
                 <div>
                   <div className="text-[11px] text-stone-600 dark:text-slate-400">
-                    {isSchoolOpenToday ? 'Free Teachers' : 'Active Faculty'}
+                    {isSchoolOpenToday
+                      ? t('Free Teachers', 'ফ্রি শিক্ষক')
+                      : t('Active Faculty', 'সক্রিয় শিক্ষক')}
                   </div>
                   <div className="font-mono text-xl sm:text-2xl font-bold text-[#145343] dark:text-emerald-400 tabular-nums mt-0.5">
                     {isSchoolOpenToday
@@ -929,7 +1133,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 </div>
                 <div>
                   <div className="text-[11px] text-stone-600 dark:text-slate-400">
-                    Absent Today
+                    {t('Absent Today', 'আজ অনুপস্থিত')}
                   </div>
                   <div
                     className={`font-mono text-xl sm:text-2xl font-bold tabular-nums mt-0.5 ${
@@ -945,7 +1149,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#145343] group-hover:bg-[#0f3f33] dark:bg-emerald-600 dark:group-hover:bg-emerald-500 text-white text-xs font-bold transition-colors">
-                  <span>Open Live Monitor</span>
+                  <span>{t('Open Live Monitor', 'লাইভ মনিটর খুলুন')}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
                 <button
@@ -956,7 +1160,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   }}
                   className="text-xs font-semibold text-[#145343] dark:text-emerald-300 hover:underline cursor-pointer"
                 >
-                  View Master Matrix →
+                  {t('View Master Matrix →', 'মাস্টার ম্যাট্রিক্স দেখুন →')}
                 </button>
               </div>
             </div>
@@ -991,10 +1195,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
               <div>
                 <h3 className="text-sm sm:text-[15px] font-bold text-stone-900 dark:text-white">
-                  Class Routines
+                  {t('Class Routines', 'শ্রেণি রুটিন')}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Weekly timetables for Play to Class 10 with drag-and-drop period swapping.
+                  {t(
+                    'Weekly timetables for Play to Class 10 with drag-and-drop period swapping.',
+                    'Play থেকে Class 10 পর্যন্ত সাপ্তাহিক রুটিন ও ড্র্যাগ-অ্যান্ড-ড্রপ পিরিয়ড পরিবর্তন।'
+                  )}
                 </p>
               </div>
             </div>
@@ -1005,13 +1212,17 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   <span className="font-mono text-xl font-bold text-stone-900 dark:text-white tabular-nums">
                     {classes.length}
                   </span>
-                  <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">classes</span>
+                  <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">
+                    {t('classes', 'শ্রেণি')}
+                  </span>
                 </div>
                 <div>
                   <span className="font-mono text-sm font-bold text-stone-700 dark:text-slate-200 tabular-nums">
                     {routineStats.totalSections}
                   </span>
-                  <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">sections</span>
+                  <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">
+                    {t('sections', 'শাখা')}
+                  </span>
                 </div>
               </div>
 
@@ -1072,10 +1283,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
                 <div>
                   <h3 className="text-sm sm:text-[15px] font-bold text-stone-900 dark:text-white">
-                    Proxy & Dispatch
+                    {t('Proxy & Dispatch', 'প্রক্সি ও WhatsApp ডিসপ্যাচ')}
                   </h3>
                   <p className="text-xs text-stone-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    Assign substitute teachers, track acceptance status, and dispatch via WhatsApp.
+                    {t(
+                      'Assign substitute teachers, track acceptance status, and dispatch via WhatsApp.',
+                      'বদলি শিক্ষক নির্ধারণ, সম্মতির অবস্থা ও WhatsApp এ তাৎক্ষণিক বার্তা পাঠান।'
+                    )}
                   </p>
                 </div>
               </div>
@@ -1087,20 +1301,23 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                       {proxyMetrics.total}
                     </span>
                     <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">
-                      assigned today
+                      {t('assigned today', 'আজ নির্ধারিত')}
                     </span>
                   </div>
                   <div className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
-                    {proxyMetrics.accepted} accepted
+                    {isBn ? `${proxyMetrics.accepted} গৃহীত` : `${proxyMetrics.accepted} accepted`}
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-slate-400">
                   <span className="flex items-center gap-1">
                     <MessageSquare className="w-3 h-3 shrink-0" />
-                    <span className="font-mono tabular-nums">{proxyMetrics.unsentWa}</span> unsent
+                    <span className="font-mono tabular-nums">{proxyMetrics.unsentWa}</span>{' '}
+                    {t('unsent', 'বাকি')}
                   </span>
-                  <span className="font-mono tabular-nums">{proxyMetrics.pending} pending</span>
+                  <span className="font-mono tabular-nums">
+                    {isBn ? `${proxyMetrics.pending} অপেক্ষমাণ` : `${proxyMetrics.pending} pending`}
+                  </span>
                 </div>
               </div>
             </motion.div>
@@ -1133,10 +1350,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
                 <div>
                   <h3 className="text-sm sm:text-[15px] font-bold text-stone-900 dark:text-white">
-                    Teacher Routines
+                    {t('Teacher Routines', 'শিক্ষক রুটিন')}
                   </h3>
                   <p className="text-xs text-stone-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    Browse weekly periods, assigned rooms, and workload for every teacher.
+                    {t(
+                      'Browse weekly periods, assigned rooms, and workload for every teacher.',
+                      'সকল শিক্ষকের সাপ্তাহিক পিরিয়ড, কক্ষ নম্বর ও কাজের চাপ দেখুন।'
+                    )}
                   </p>
                 </div>
               </div>
@@ -1146,10 +1366,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   <span className="font-mono text-xl font-bold text-stone-900 dark:text-white tabular-nums">
                     {teachers.length}
                   </span>
-                  <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">teachers</span>
+                  <span className="text-[11px] text-stone-500 dark:text-slate-400 ml-1">
+                    {t('teachers', 'শিক্ষক')}
+                  </span>
                 </div>
                 <span className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-slate-400">
-                  {routineStats.teachersWithSlots} active
+                  {isBn
+                    ? `${routineStats.teachersWithSlots} সক্রিয়`
+                    : `${routineStats.teachersWithSlots} active`}
                 </span>
               </div>
             </motion.div>
@@ -1158,10 +1382,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       </section>
 
       {/* Row 3: Workspace Modules */}
-      <section aria-label="Workspace Modules">
+      <section aria-label={t('Workspace Modules', 'ওয়ার্কস্পেস মডিউলসমূহ')}>
         <div className="flex items-center justify-between px-0.5 mb-2.5">
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-            Workspace Modules
+            {t('Workspace Modules', 'ওয়ার্কস্পেস মডিউলসমূহ')}
           </h2>
         </div>
 
@@ -1190,14 +1414,19 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               </div>
               <div>
                 <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-                  Teacher Routines
+                  {t('Teacher Routines', 'শিক্ষক রুটিন')}
                 </h3>
                 <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 leading-snug">
-                  Personal schedules, daily load & QR cards
+                  {t(
+                    'Personal schedules, daily load & QR cards',
+                    'ব্যক্তিগত সময়সূচি, দৈনিক ক্লাস ও QR কার্ড'
+                  )}
                 </p>
               </div>
               <div className="pt-2.5 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between text-[11px] w-full">
-                <span className="text-stone-500 dark:text-slate-400">Active faculty</span>
+                <span className="text-stone-500 dark:text-slate-400">
+                  {t('Active faculty', 'সক্রিয় শিক্ষক')}
+                </span>
                 <span className="font-mono font-bold text-stone-900 dark:text-white tabular-nums">
                   {routineStats.teachersWithSlots} / {teachers.length}
                 </span>
@@ -1223,15 +1452,24 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#145343] dark:group-hover:text-emerald-400 transition-transform group-hover:translate-x-0.5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-stone-900 dark:text-white">Master Matrix</h3>
+              <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                {t('Master Matrix', 'মাস্টার ম্যাট্রিক্স')}
+              </h3>
               <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 leading-snug">
-                Unified campus-wide timetable overview
+                {t(
+                  'Unified campus-wide timetable overview',
+                  'সম্পূর্ণ প্রতিষ্ঠানের সমন্বিত রুটিন ভিউ'
+                )}
               </p>
             </div>
             <div className="pt-2.5 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between text-[11px] w-full">
-              <span className="text-stone-500 dark:text-slate-400">Working days</span>
+              <span className="text-stone-500 dark:text-slate-400">
+                {t('Working days', 'কর্মদিবস')}
+              </span>
               <span className="font-mono font-bold text-stone-900 dark:text-white tabular-nums">
-                {workingDays.length} days · {routineStats.totalRooms} rooms
+                {isBn
+                  ? `${workingDays.length} দিন · ${routineStats.totalRooms} কক্ষ`
+                  : `${workingDays.length} days · ${routineStats.totalRooms} rooms`}
               </span>
             </div>
           </motion.button>
@@ -1255,16 +1493,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-                Annual Lesson Plan
+                {t('Annual Lesson Plan', 'বার্ষিক লেসন প্ল্যান')}
               </h3>
               <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 leading-snug">
-                Subject-term class chart & syllabus progress
+                {t(
+                  'Subject-term class chart & syllabus progress',
+                  'বিষয়ভিত্তিক ক্লাস চার্ট ও সিলেবাস অগ্রগতি'
+                )}
               </p>
             </div>
             <div className="pt-2.5 border-t border-stone-100 dark:border-slate-800 space-y-1.5 w-full">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-stone-500 dark:text-slate-400">
-                  {annualStats.planCount} subject plans
+                  {isBn
+                    ? `${annualStats.planCount}টি বিষয় পরিকল্পনা`
+                    : `${annualStats.planCount} subject plans`}
                 </span>
                 <span className="font-mono font-bold text-stone-900 dark:text-white tabular-nums">
                   {annualStats.completionPct}%
@@ -1298,10 +1541,16 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-                Academic Calendar {selectedCalendarYear}
+                {t(
+                  `Academic Calendar ${selectedCalendarYear}`,
+                  `একাডেমিক ক্যালেন্ডার ${selectedCalendarYear}`
+                )}
               </h3>
               <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 leading-snug">
-                Holidays, exam dates & campus schedule
+                {t(
+                  'Holidays, exam dates & campus schedule',
+                  'ছুটি, পরীক্ষার তারিখ ও ক্যাম্পাস সময়সূচি'
+                )}
               </p>
             </div>
             <div className="pt-2.5 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between text-[11px] w-full">
@@ -1309,7 +1558,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 {calendarCardStatusText}
               </span>
               <span className="font-mono font-bold text-stone-900 dark:text-white tabular-nums shrink-0">
-                {activeYearOffDaysCount} off days
+                {isBn
+                  ? `${activeYearOffDaysCount} দিন ছুটি`
+                  : `${activeYearOffDaysCount} off days`}
               </span>
             </div>
           </motion.button>
@@ -1333,13 +1584,20 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#145343] dark:group-hover:text-emerald-400 transition-transform group-hover:translate-x-0.5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-stone-900 dark:text-white">Export Center</h3>
+                <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                  {t('Export Center', 'এক্সপোর্ট সেন্টার')}
+                </h3>
                 <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 leading-snug">
-                  Download A4 PDF, Word & Excel files
+                  {t(
+                    'Download A4 PDF, Word & Excel files',
+                    'A4 PDF, Word ও Excel ফাইল ডাউনলোড করুন'
+                  )}
                 </p>
               </div>
               <div className="pt-2.5 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between text-[11px] w-full">
-                <span className="text-stone-500 dark:text-slate-400">Optimized size</span>
+                <span className="text-stone-500 dark:text-slate-400">
+                  {t('Optimized size', 'অপ্টিমাইজড সাইজ')}
+                </span>
                 <span className="font-mono font-bold text-[#145343] dark:text-emerald-400">
                   PDF · DOC
                 </span>
@@ -1383,14 +1641,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-stone-900 dark:text-white truncate">
-                    Routine Audit & Conflicts
+                    {t('Routine Audit & Conflicts', 'রুটিন অডিট ও সংঘর্ষ')}
                   </h3>
                   <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 truncate">
                     {errorCount > 0
-                      ? `${errorCount} critical conflict${errorCount > 1 ? 's' : ''} and ${warningCount} warning${warningCount === 1 ? '' : 's'} detected`
+                      ? isBn
+                        ? `${errorCount}টি গুরুতর সংঘর্ষ ও ${warningCount}টি সতর্কতা পাওয়া গেছে`
+                        : `${errorCount} critical conflict${errorCount > 1 ? 's' : ''} and ${warningCount} warning${warningCount === 1 ? '' : 's'} detected`
                       : warningCount > 0
-                      ? `${warningCount} pacing warning${warningCount > 1 ? 's' : ''} to review`
-                      : 'All scheduling rules verified — zero conflicts'}
+                      ? isBn
+                        ? `${warningCount}টি সতর্কতা পর্যালোচনা করা প্রয়োজন`
+                        : `${warningCount} pacing warning${warningCount > 1 ? 's' : ''} to review`
+                      : t(
+                          'All scheduling rules verified — zero conflicts',
+                          'সকল রুটিন নিয়ম যাচাইকৃত — কোনো সংঘর্ষ নেই'
+                        )}
                   </p>
                 </div>
               </div>
@@ -1429,10 +1694,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-stone-900 dark:text-white truncate">
-                      Super Admin Control Panel
+                      {t('Super Admin Control Panel', 'Super Admin কন্ট্রোল প্যানেল')}
                     </h3>
                     <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 truncate">
-                      Manage admin roles, access status & audit logs
+                      {t(
+                        'Manage admin roles, access status & audit logs',
+                        'এডমিন ভূমিকা, অ্যাক্সেস স্ট্যাটাস ও অডিট লগ পরিচালনা করুন'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1444,10 +1712,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       </section>
 
       {/* Row 4: Quick Actions & Tools */}
-      <section aria-label="Quick Actions & Tools">
+      <section aria-label={t('Quick Actions & Tools', 'দ্রুত টুলস ও সহায়তা')}>
         <div className="flex items-center justify-between px-0.5 mb-2.5">
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-            {canEdit ? 'Quick Actions & Setup' : 'Quick Tools & Support'}
+            {canEdit
+              ? t('Quick Actions & Setup', 'দ্রুত টুলস ও সেটআপ')
+              : t('Quick Tools & Support', 'দ্রুত টুলস ও সহায়তা')}
           </h2>
         </div>
 

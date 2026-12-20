@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
 import { AuthProvider } from './context/AuthContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { ViewModeProvider } from './context/ViewModeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -12,9 +13,11 @@ registerSW({ immediate: true });
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <AuthProvider>
-      <ViewModeProvider>
-        <App />
-      </ViewModeProvider>
+      <LanguageProvider>
+        <ViewModeProvider>
+          <App />
+        </ViewModeProvider>
+      </LanguageProvider>
     </AuthProvider>
   </ErrorBoundary>
 );

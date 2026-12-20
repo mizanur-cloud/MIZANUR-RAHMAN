@@ -24,10 +24,12 @@ import {
   BookOpen,
   CalendarDays,
   LayoutGrid,
+  Languages,
 } from 'lucide-react';
 import { AdminStatus, ThemeMood, UserRole } from '../types';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { SCHOOL_LOGO_URL } from '../services/logoAsset';
 
 export type WorkspaceTab =
@@ -108,6 +110,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
 }) => {
   const { isMobileView, isDesktopView, setViewMode } = useViewMode();
+  const { language, setLanguage, isBn, t } = useLanguage();
   const [hoveredDesktopTab, setHoveredDesktopTab] = useState<WorkspaceTab | null>(null);
   const totalIssues = errorCount + warningCount;
 
@@ -152,7 +155,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   }[] = [
     {
       id: 'home',
-      label: 'Home',
+      label: t('Home', 'হোম'),
       isVisible: true,
       renderIcon: isActive => (
         <LayoutGrid
@@ -164,7 +167,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'live',
-      label: 'Live Monitor',
+      label: t('Live Monitor', 'লাইভ মনিটর'),
       isVisible: true,
       renderIcon: isActive => (
         <>
@@ -182,7 +185,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'classes',
-      label: 'Class Routines',
+      label: t('Class Routines', 'শ্রেণি রুটিন'),
       isVisible: true,
       renderIcon: isActive => (
         <Calendar
@@ -194,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'teachers',
-      label: 'Teacher Routines',
+      label: t('Teacher Routines', 'শিক্ষক রুটিন'),
       isVisible: true,
       renderIcon: isActive => (
         <Users
@@ -206,7 +209,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'master',
-      label: 'Master Matrix',
+      label: t('Master Matrix', 'মাস্টার ম্যাট্রিক্স'),
       isVisible: true,
       renderIcon: isActive => (
         <Grid3X3
@@ -218,7 +221,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'annual-plan',
-      label: 'Annual Lesson Plan',
+      label: t('Annual Lesson Plan', 'বার্ষিক লেসন প্ল্যান'),
       isVisible: true,
       renderIcon: isActive => (
         <BookOpen
@@ -230,7 +233,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'academic-calendar',
-      label: 'Academic Calendar',
+      label: t('Academic Calendar', 'একাডেমিক ক্যালেন্ডার'),
       isVisible: true,
       renderIcon: isActive => (
         <CalendarDays
@@ -242,7 +245,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'proxy',
-      label: 'Proxy (বদলি)',
+      label: t('Proxy', 'প্রক্সি (বদলি)'),
       isVisible: canEdit,
       accent: 'rose',
       renderIcon: isActive => (
@@ -255,7 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'conflicts',
-      label: 'Audit',
+      label: t('Audit', 'অডিট'),
       isVisible: canEdit,
       accent: 'audit',
       renderIcon: isActive =>
@@ -322,8 +325,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`font-bold text-stone-900 dark:text-white tracking-tight leading-none group-hover:text-[#145343] dark:group-hover:text-emerald-400 transition-colors truncate ${
-                    isMobileView ? 'text-[13px] max-w-[195px]' : 'text-sm sm:text-base max-w-[180px] sm:max-w-[270px]'
+                  className={`font-bold text-stone-900 dark:text-white tracking-tight leading-none group-hover:text-[#145343] dark:group-hover:text-emerald-400 transition-colors whitespace-nowrap truncate ${
+                    isMobileView ? 'text-[12.5px] max-w-full' : 'text-sm sm:text-base max-w-[180px] sm:max-w-[270px]'
                   }`}
                 >
                   {schoolName}
@@ -333,7 +336,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </div>
               <div className="text-[10px] sm:text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 truncate">
-                {isMobileView ? `সেশন ${academicYear}` : `একাডেমিক রুটিন ও টাইমটেবিল · ${academicYear}`}
+                {isMobileView
+                  ? t(`Session ${academicYear}`, `সেশন ${academicYear}`)
+                  : t(
+                      `Academic Routine & Timetable · ${academicYear}`,
+                      `একাডেমিক রুটিন ও টাইমটেবিল · ${academicYear}`
+                    )}
               </div>
             </div>
           </motion.button>
@@ -414,14 +422,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             <LayoutGroup id="navbar-view-mode">
               <div
                 role="group"
-                aria-label="ডিসপ্লে ভিউ মোড"
+                aria-label={t('Display view mode', 'ডিসপ্লে ভিউ মোড')}
                 className="flex items-center border border-stone-200 dark:border-slate-700 rounded-lg bg-[#f7f5f0] dark:bg-slate-800/70 p-0.5 shrink-0"
               >
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.95 }}
                   onClick={() => setViewMode('desktop')}
-                  title="ডেক্সটপ ভিউ (Desktop View)"
+                  title={t('Desktop View', 'ডেক্সটপ ভিউ (Desktop View)')}
                   className={`relative px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                     isDesktopView
                       ? 'text-[#145343] dark:text-emerald-300'
@@ -438,7 +446,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                   <span className="relative z-10 flex items-center gap-1">
                     <Monitor className="w-3.5 h-3.5 shrink-0" />
-                    <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>ডেক্সটপ</span>
+                    <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>
+                      {t('Desktop', 'ডেক্সটপ')}
+                    </span>
                   </span>
                 </motion.button>
 
@@ -446,7 +456,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   whileTap={{ scale: 0.95 }}
                   onClick={() => setViewMode('mobile')}
-                  title="মোবাইল ভিউ (Mobile View)"
+                  title={t('Mobile View', 'মোবাইল ভিউ (Mobile View)')}
                   className={`relative px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                     isMobileView
                       ? 'text-[#145343] dark:text-emerald-300'
@@ -463,11 +473,80 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                   <span className="relative z-10 flex items-center gap-1">
                     <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                    <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>মোবাইল</span>
+                    <span className={isMobileView ? 'hidden' : 'hidden xl:inline'}>
+                      {t('Mobile', 'মোবাইল')}
+                    </span>
                   </span>
                 </motion.button>
               </div>
             </LayoutGroup>
+
+            {/* Language Switcher: English / Bangla */}
+            {!isMobileView ? (
+              <LayoutGroup id="navbar-lang-mode">
+                <div
+                  role="group"
+                  aria-label={t('Language', 'ভাষা')}
+                  className="flex items-center border border-stone-200 dark:border-slate-700 rounded-lg bg-[#f7f5f0] dark:bg-slate-800/70 p-0.5 shrink-0"
+                >
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => setLanguage('en')}
+                    title="Switch to English"
+                    aria-pressed={language === 'en'}
+                    className={`relative px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      language === 'en'
+                        ? 'text-[#145343] dark:text-emerald-300'
+                        : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {language === 'en' && (
+                      <motion.span
+                        layoutId="navbar-lang-thumb"
+                        transition={SEGMENT_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md bg-white dark:bg-slate-700 shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10">EN</span>
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => setLanguage('bn')}
+                    title="বাংলায় পরিবর্তন করুন"
+                    aria-pressed={language === 'bn'}
+                    className={`relative px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      language === 'bn'
+                        ? 'text-[#145343] dark:text-emerald-300'
+                        : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {language === 'bn' && (
+                      <motion.span
+                        layoutId="navbar-lang-thumb"
+                        transition={SEGMENT_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md bg-white dark:bg-slate-700 shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10">বাংলা</span>
+                  </motion.button>
+                </div>
+              </LayoutGroup>
+            ) : (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                onClick={() => setLanguage(isBn ? 'en' : 'bn')}
+                title={isBn ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+                className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-[#f7f5f0] dark:bg-slate-800/70 text-[10px] font-bold text-[#145343] dark:text-emerald-300 flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Languages className="w-3 h-3 shrink-0" />
+                <span>{isBn ? 'EN' : 'বাং'}</span>
+              </motion.button>
+            )}
 
             {canEdit && (
               <div className="hidden sm:flex items-center border border-stone-200 dark:border-slate-700 rounded-lg bg-[#f7f5f0] dark:bg-slate-800/70 p-0.5">
@@ -624,7 +703,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Unboxed Institutional Role Status */}
             {!isMobileView && (
               <span
-                title={userEmail || 'সাধারণ ভিউয়ার (Read-Only)'}
+                title={userEmail || t('Viewer (Read-Only)', 'ভিউয়ার (Read-Only)')}
                 className={`hidden xl:inline-flex items-center gap-1 px-1.5 text-[11px] font-bold ${roleStatus.cls}`}
               >
                 {!canEdit && <Lock className="w-3 h-3" />}
@@ -639,11 +718,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.95 }}
                   onClick={onLogout}
-                  title={`লগআউট (${userEmail || ''})`}
+                  title={`${t('Logout', 'লগআউট')} (${userEmail || ''})`}
                   className="px-2.5 py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 border border-stone-200 dark:border-slate-700 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Logout</span>
+                  <span className="hidden sm:inline">{t('Logout', 'লগআউট')}</span>
                 </motion.button>
               )
             ) : (
@@ -657,7 +736,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }`}
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>{isMobileView ? 'লগইন' : 'Admin Login'}</span>
+                <span>{isMobileView ? t('Login', 'লগইন') : t('Admin Login', 'অ্যাডমিন লগইন')}</span>
               </motion.button>
             )}
           </div>

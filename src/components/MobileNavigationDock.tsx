@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceTab } from './Navbar';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { AdminStatus, ThemeMood, UserRole } from '../types';
 import { SCHOOL_LOGO_URL } from '../services/logoAsset';
 
@@ -112,6 +113,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
   onChangeThemeMood,
 }) => {
   const { setViewMode } = useViewMode();
+  const { language, setLanguage, t } = useLanguage();
   const [copiedLink, setCopiedLink] = useState(false);
 
   const totalIssues = errorCount + warningCount;
@@ -198,8 +200,8 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
               >
                 <LayoutGrid className="w-[19px] h-[19px]" />
               </motion.span>
-              <span className="relative z-10 text-[10px] leading-none tracking-tight truncate max-w-full px-0.5" title="Home Dashboard">
-                Home
+              <span className="relative z-10 text-[10px] leading-none tracking-tight truncate max-w-full px-0.5" title={t('Home Dashboard', 'হোম ড্যাশবোর্ড')}>
+                {t('Home', 'হোম')}
               </span>
             </motion.button>
 
@@ -240,7 +242,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
               >
                 <Calendar className="w-[19px] h-[19px]" />
               </motion.span>
-              <span className="relative z-10 text-[10px] leading-none tracking-tight">ক্লাস</span>
+              <span className="relative z-10 text-[10px] leading-none tracking-tight">{t('Classes', 'ক্লাস')}</span>
             </motion.button>
 
             <motion.button
@@ -280,7 +282,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
               >
                 <Users className="w-[19px] h-[19px]" />
               </motion.span>
-              <span className="relative z-10 text-[10px] leading-none tracking-tight">শিক্ষক</span>
+              <span className="relative z-10 text-[10px] leading-none tracking-tight">{t('Teachers', 'শিক্ষক')}</span>
             </motion.button>
 
             {canEdit ? (
@@ -321,7 +323,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 >
                   <UserMinus className="w-[19px] h-[19px]" />
                 </motion.span>
-                <span className="relative z-10 text-[10px] leading-none tracking-tight">প্রক্সি</span>
+                <span className="relative z-10 text-[10px] leading-none tracking-tight">{t('Proxy', 'প্রক্সি')}</span>
               </motion.button>
             ) : (
               <motion.button
@@ -361,7 +363,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 >
                   <Grid3X3 className="w-[19px] h-[19px]" />
                 </motion.span>
-                <span className="relative z-10 text-[10px] leading-none tracking-tight">ম্যাট্রিক্স</span>
+                <span className="relative z-10 text-[10px] leading-none tracking-tight">{t('Matrix', 'ম্যাট্রিক্স')}</span>
               </motion.button>
             )}
 
@@ -403,7 +405,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
               >
                 {isOpenMenu ? <X className="w-[19px] h-[19px]" /> : <Menu className="w-[19px] h-[19px]" />}
               </motion.span>
-              <span className="relative z-10 text-[10px] leading-none tracking-tight">মেনু</span>
+              <span className="relative z-10 text-[10px] leading-none tracking-tight">{t('Menu', 'মেনু')}</span>
               {canEdit && totalIssues > 0 && (
                 <span className="relative z-10 absolute top-1.5 right-3 text-[9px] font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                   {totalIssues}
@@ -441,7 +443,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-bold text-stone-900 dark:text-white">
-                      কুইক মেনু ও সেটিংস
+                      {t('Quick Menu & Settings', 'কুইক মেনু ও সেটিংস')}
                     </div>
                     <div className="text-[11px] text-stone-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
                       {!canEdit && <Lock className="w-3 h-3" />}
@@ -472,10 +474,10 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 <div className="p-3 rounded-2xl bg-[#f7f5f0] dark:bg-slate-900 border border-stone-200 dark:border-slate-800 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-stone-900 dark:text-white">
-                      ডিসপ্লে ভিউ মোড
+                      {t('Display View Mode', 'ডিসপ্লে ভিউ মোড')}
                     </div>
                     <div className="text-[11px] text-stone-500 dark:text-slate-400">
-                      বর্তমানে মোবাইল ভিউ চালু আছে
+                      {t('Mobile view is currently active', 'বর্তমানে মোবাইল ভিউ চালু আছে')}
                     </div>
                   </div>
                   <motion.button
@@ -488,14 +490,65 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                     className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#145343] hover:bg-[#0f3f33] text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
                   >
                     <Monitor className="w-4 h-4" />
-                    <span>ডেক্সটপ ভিউ</span>
+                    <span>{t('Desktop View', 'ডেক্সটপ ভিউ')}</span>
                   </motion.button>
+                </div>
+
+                {/* Language Switcher */}
+                <div className="space-y-1.5">
+                  <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                    {t('Language', 'ভাষা (Language)')}
+                  </div>
+                  <LayoutGroup id="mobile-drawer-language">
+                    <div className="grid grid-cols-2 gap-2">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => setLanguage('en')}
+                        className={`relative min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                          language === 'en'
+                            ? 'border-[#145343] text-[#145343] dark:text-emerald-300 shadow-2xs'
+                            : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {language === 'en' && (
+                          <motion.span
+                            layoutId="mobile-drawer-lang-thumb"
+                            transition={DOCK_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/60"
+                          />
+                        )}
+                        <span className="relative z-10">English</span>
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => setLanguage('bn')}
+                        className={`relative min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                          language === 'bn'
+                            ? 'border-[#145343] text-[#145343] dark:text-emerald-300 shadow-2xs'
+                            : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {language === 'bn' && (
+                          <motion.span
+                            layoutId="mobile-drawer-lang-thumb"
+                            transition={DOCK_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/60"
+                          />
+                        )}
+                        <span className="relative z-10">বাংলা</span>
+                      </motion.button>
+                    </div>
+                  </LayoutGroup>
                 </div>
 
                 {/* 3-Mood Theme Selector */}
                 <div className="space-y-1.5">
                   <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-                    থিম মুড (Theme Mood)
+                    {t('Theme Mood', 'থিম মুড (Theme Mood)')}
                   </div>
                   <LayoutGroup id="mobile-drawer-theme-mood">
                     <div className="grid grid-cols-3 gap-2">
@@ -581,7 +634,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 {/* Navigation Destinations */}
                 <div className="space-y-1.5">
                   <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-                    অন্যান্য পেজ
+                    {t('Other Pages', 'অন্যান্য পেজ')}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <motion.button
@@ -598,7 +651,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                       }`}
                     >
                       <Radio className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
-                      <span className="truncate">Smart Live Monitor</span>
+                      <span className="truncate">{t('Live Monitor', 'লাইভ মনিটর')}</span>
                     </motion.button>
 
                     <motion.button
@@ -615,7 +668,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                       }`}
                     >
                       <Grid3X3 className="w-4 h-4 shrink-0" />
-                      <span className="truncate">মাস্টার ম্যাট্রিক্স</span>
+                      <span className="truncate">{t('Master Matrix', 'মাস্টার ম্যাট্রিক্স')}</span>
                     </motion.button>
 
                     <motion.button
@@ -672,7 +725,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                           ) : (
                             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                           )}
-                          <span className="truncate">অডিট রিপোর্ট</span>
+                          <span className="truncate">{t('Audit Report', 'অডিট রিপোর্ট')}</span>
                         </span>
                         {totalIssues > 0 && (
                           <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
@@ -703,7 +756,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 {canEdit && (
                   <div className="space-y-1.5">
                     <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-                      একাডেমিক ম্যানেজমেন্ট
+                      {t('Academic Management', 'একাডেমিক ম্যানেজমেন্ট')}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <motion.button
@@ -716,7 +769,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <BookOpen className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
-                        <span className="truncate">শ্রেণি (Play–10)</span>
+                        <span className="truncate">{t('Classes (Play–10)', 'শ্রেণি (Play–10)')}</span>
                       </motion.button>
 
                       <motion.button
@@ -729,7 +782,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <UserCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                        <span className="truncate">শিক্ষকমণ্ডলী</span>
+                        <span className="truncate">{t('Teachers List', 'শিক্ষকমণ্ডলী')}</span>
                       </motion.button>
 
                       <motion.button
@@ -742,7 +795,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <Layers className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-                        <span className="truncate">বিষয় ও কোটা</span>
+                        <span className="truncate">{t('Subjects & Quotas', 'বিষয় ও কোটা')}</span>
                       </motion.button>
 
                       <motion.button
@@ -755,7 +808,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-[#bfd5cc] dark:border-emerald-800 bg-[#eef5f2] dark:bg-emerald-950/60 text-xs font-bold text-[#145343] dark:text-emerald-300 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <Wand2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">অটো-ফিল রুটিন</span>
+                        <span className="truncate">{t('Auto-Fill Routine', 'অটো-ফিল রুটিন')}</span>
                       </motion.button>
 
                       <motion.button
@@ -768,7 +821,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <SettingsIcon className="w-4 h-4 text-stone-500 shrink-0" />
-                        <span className="truncate">বেল ও ব্যাকআপ</span>
+                        <span className="truncate">{t('Bell & Backup', 'বেল ও ব্যাকআপ')}</span>
                       </motion.button>
 
                       <motion.button
@@ -781,7 +834,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <UploadCloud className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                        <span className="truncate">ফাইল ইম্পোর্ট</span>
+                        <span className="truncate">{t('Smart Import', 'ফাইল ইম্পোর্ট')}</span>
                       </motion.button>
                     </div>
                   </div>
@@ -790,7 +843,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 {/* Export, Share & App Install */}
                 <div className="space-y-1.5">
                   <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-                    এক্সপোর্ট ও শেয়ার
+                    {t('Export & Share', 'এক্সপোর্ট ও শেয়ার')}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <motion.button
@@ -816,7 +869,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                       className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                     >
                       <Printer className="w-4 h-4 text-stone-500 shrink-0" />
-                      <span className="truncate">প্রিন্ট করুন</span>
+                      <span className="truncate">{t('Print View', 'প্রিন্ট করুন')}</span>
                     </motion.button>
 
                     <motion.button
@@ -830,7 +883,11 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                       ) : (
                         <Globe className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
                       )}
-                      <span className="truncate">{copiedLink ? 'লিংক কপি হয়েছে!' : 'শেয়ার লিংক'}</span>
+                      <span className="truncate">
+                        {copiedLink
+                          ? t('Link Copied!', 'লিংক কপি হয়েছে!')
+                          : t('Share Link', 'শেয়ার লিংক')}
+                      </span>
                     </motion.button>
 
                     <motion.button
@@ -843,7 +900,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                       className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                     >
                       <Smartphone className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                      <span className="truncate">অ্যাপ ইনস্টল (PWA)</span>
+                      <span className="truncate">{t('Install App (PWA)', 'অ্যাপ ইনস্টল (PWA)')}</span>
                     </motion.button>
 
                     <motion.button
@@ -856,7 +913,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                       className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-200 flex items-center gap-2 text-left cursor-pointer"
                     >
                       <HelpCircle className="w-4 h-4 text-stone-500 shrink-0" />
-                      <span className="truncate">সহায়িকা ও গাইড</span>
+                      <span className="truncate">{t('Help & Guide', 'সহায়িকা ও গাইড')}</span>
                     </motion.button>
 
                     {isAuthenticated ? (
@@ -870,7 +927,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <LogOut className="w-4 h-4 shrink-0" />
-                        <span className="truncate">লগআউট</span>
+                        <span className="truncate">{t('Logout', 'লগআউট')}</span>
                       </motion.button>
                     ) : (
                       <motion.button
@@ -883,7 +940,7 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                         className="min-h-[44px] px-3 py-2.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-stone-100 dark:bg-slate-800 text-xs font-bold text-stone-800 dark:text-slate-100 flex items-center gap-2 text-left cursor-pointer"
                       >
                         <LogIn className="w-4 h-4 shrink-0" />
-                        <span className="truncate">অ্যাডমিন লগইন</span>
+                        <span className="truncate">{t('Admin Login', 'অ্যাডমিন লগইন')}</span>
                       </motion.button>
                     )}
                   </div>
@@ -891,9 +948,9 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
 
                 {/* Compact Tabular Summary */}
                 <div className="pt-2 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-stone-500 dark:text-slate-400">
-                  <span>শ্রেণি: <strong className="font-mono text-stone-800 dark:text-slate-200 tabular-nums">{totalClasses}</strong></span>
-                  <span>শিক্ষক: <strong className="font-mono text-stone-800 dark:text-slate-200 tabular-nums">{totalTeachers}</strong></span>
-                  <span>মোট পিরিয়ড: <strong className="font-mono text-stone-800 dark:text-slate-200 tabular-nums">{totalEntries}</strong></span>
+                  <span>{t('Classes', 'শ্রেণি')}: <strong className="font-mono text-stone-800 dark:text-slate-200 tabular-nums">{totalClasses}</strong></span>
+                  <span>{t('Teachers', 'শিক্ষক')}: <strong className="font-mono text-stone-800 dark:text-slate-200 tabular-nums">{totalTeachers}</strong></span>
+                  <span>{t('Total Periods', 'মোট পিরিয়ড')}: <strong className="font-mono text-stone-800 dark:text-slate-200 tabular-nums">{totalEntries}</strong></span>
                 </div>
               </div>
             </motion.div>

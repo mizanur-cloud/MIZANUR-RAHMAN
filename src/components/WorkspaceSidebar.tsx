@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { WorkspaceTab } from './Navbar';
+import { useLanguage } from '../context/LanguageContext';
 
 interface WorkspaceSidebarProps {
   activeTab?: WorkspaceTab;
@@ -74,6 +75,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onOpenCompliance,
   onOpenControlPanel,
 }) => {
+  const { t } = useLanguage();
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
   const PUBLIC_DOMAIN_URL = 'https://ais-pre-24ugampdbbfry7osz7xs3e-734890175875.asia-southeast1.run.app';
@@ -115,7 +117,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 />
               )}
               <LayoutGrid className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
-              <span className="truncate">Home Dashboard</span>
+              <span className="truncate">{t('Home Dashboard', 'হোম ড্যাশবোর্ড')}</span>
             </motion.button>
 
             <motion.button
@@ -140,7 +142,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               )}
               <span className="flex items-center gap-2.5 min-w-0">
                 <Radio className="w-4 h-4 shrink-0" />
-                <span className="truncate">Smart Live Dashboard</span>
+                <span className="truncate">{t('Smart Live Dashboard', 'Smart Live মনিটর')}</span>
               </span>
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -169,7 +171,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 />
               )}
               <ClipboardList className="w-4 h-4 text-[#145343] dark:text-[#e5b95c] shrink-0" />
-              <span className="truncate">Annual Lesson Plan</span>
+              <span className="truncate">{t('Annual Lesson Plan', 'বার্ষিক লেসন প্ল্যান')}</span>
             </motion.button>
 
             <motion.button
@@ -193,7 +195,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 />
               )}
               <CalendarDays className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-              <span className="truncate">Academic Calendar</span>
+              <span className="truncate">{t('Academic Calendar', 'একাডেমিক ক্যালেন্ডার')}</span>
             </motion.button>
           </div>
         </LayoutGroup>
@@ -215,7 +217,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 className="w-full px-2.5 py-2 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
               >
                 <Shield className="w-4 h-4 shrink-0" />
-                <span className="truncate">Control Panel (Admins)</span>
+                <span className="truncate">{t('Control Panel (Admins)', 'কন্ট্রোল প্যানেল (Admins)')}</span>
               </motion.button>
             </div>
           </>
@@ -228,7 +230,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           <>
             <div>
               <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wide text-stone-500 dark:text-slate-400">
-                Academic Setup
+                {t('Academic Setup', 'একাডেমিক সেটআপ')}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-1">
                 <motion.button
@@ -239,7 +241,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
-                  <span className="truncate">Classes (Play–10)</span>
+                  <span className="truncate">{t('Classes (Play–10)', 'শ্রেণি (Play–10)')}</span>
                 </motion.button>
 
                 <motion.button
@@ -250,7 +252,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <UserCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                  <span className="truncate">Faculty & Teachers</span>
+                  <span className="truncate">{t('Faculty & Teachers', 'শিক্ষক তালিকা')}</span>
                 </motion.button>
 
                 <motion.button
@@ -261,7 +263,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <Layers className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-                  <span className="truncate">Subjects & Quotas</span>
+                  <span className="truncate">{t('Subjects & Quotas', 'বিষয় ও কোটা')}</span>
                 </motion.button>
 
                 <motion.button
@@ -272,7 +274,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
                 >
                   <SettingsIcon className="w-4 h-4 text-stone-500 dark:text-slate-400 shrink-0" />
-                  <span className="truncate">Bell & Backup Settings</span>
+                  <span className="truncate">{t('Bell & Backup Settings', 'ঘণ্টা ও ব্যাকআপ সেটিংস')}</span>
                 </motion.button>
               </div>
             </div>
@@ -282,14 +284,19 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         ) : (
           <div className="px-2.5 py-2 rounded-lg bg-[#f7f5f0] dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 text-[11px] text-stone-600 dark:text-slate-300 flex items-start gap-2">
             <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
-            <span>প্রকাশিত রুটিন দেখার মোড (Read-Only)।</span>
+            <span>
+              {t(
+                'Published routine view mode (Read-Only).',
+                'প্রকাশিত রুটিন দেখার মোড (Read-Only)।'
+              )}
+            </span>
           </div>
         )}
 
         {/* Data, Sharing & Print */}
         <div>
           <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wide text-stone-500 dark:text-slate-400">
-            Tools & Distribution
+            {t('Tools & Distribution', 'টুলস ও শেয়ারিং')}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-1">
             {canEdit && (
@@ -299,7 +306,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
               >
                 <UploadCloud className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                <span className="truncate">Import File / Photo</span>
+                <span className="truncate">{t('Import File / Photo', 'ফাইল / ছবি ইম্পোর্ট')}</span>
               </button>
             )}
 
@@ -309,7 +316,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
             >
               <Printer className="w-4 h-4 text-stone-600 dark:text-slate-400 shrink-0" />
-              <span className="truncate">Print Active View</span>
+              <span className="truncate">{t('Print Active View', 'প্রিন্ট করুন')}</span>
             </button>
 
             <button
@@ -326,7 +333,11 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               ) : (
                 <Globe className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
               )}
-              <span className="truncate">{copiedShareLink ? 'লিংক কপি হয়েছে!' : 'Copy Share Link'}</span>
+              <span className="truncate">
+                {copiedShareLink
+                  ? t('Link Copied!', 'লিংক কপি হয়েছে!')
+                  : t('Copy Share Link', 'শেয়ার লিংক কপি')}
+              </span>
             </button>
 
             <button
@@ -335,7 +346,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               className="w-full px-2.5 py-2 text-xs font-medium text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800/80 rounded-lg transition-colors flex items-center gap-2.5 text-left whitespace-nowrap"
             >
               <HelpCircle className="w-4 h-4 text-stone-500 dark:text-slate-400 shrink-0" />
-              <span className="truncate">User Guide & App Install</span>
+              <span className="truncate">{t('User Guide & App Install', 'গাইড ও অ্যাপ ইনস্টল')}</span>
             </button>
           </div>
 
@@ -349,24 +360,24 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         {/* Live Institution Snapshot */}
         <div className="hidden lg:block px-2.5 space-y-2.5">
           <div className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
-            Schedule Summary
+            {t('Schedule Summary', 'রুটিন সারসংক্ষেপ')}
           </div>
 
           <div className="space-y-1.5 text-xs">
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-              <span>Classes Active</span>
+              <span>{t('Classes Active', 'সক্রিয় শ্রেণি')}</span>
               <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                 {totalClasses}
               </span>
             </div>
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-              <span>Faculty Members</span>
+              <span>{t('Faculty Members', 'মোট শিক্ষক')}</span>
               <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                 {totalTeachers}
               </span>
             </div>
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-              <span>Scheduled Slots</span>
+              <span>{t('Scheduled Slots', 'নির্ধারিত পিরিয়ড')}</span>
               <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                 {totalEntries}
               </span>
@@ -393,10 +404,16 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 )}
                 <span className="truncate">
                   {errorCount > 0
-                    ? `${errorCount} Collision${errorCount > 1 ? 's' : ''}`
+                    ? t(
+                        `${errorCount} Collision${errorCount > 1 ? 's' : ''}`,
+                        `${errorCount}টি সংঘর্ষ`
+                      )
                     : warningCount > 0
-                    ? `${warningCount} Pacing Notice${warningCount > 1 ? 's' : ''}`
-                    : 'All Rules Verified'}
+                    ? t(
+                        `${warningCount} Pacing Notice${warningCount > 1 ? 's' : ''}`,
+                        `${warningCount}টি সতর্কতা`
+                      )
+                    : t('All Rules Verified', 'সব নিয়ম যাচাইকৃত')}
                 </span>
               </span>
             </button>
