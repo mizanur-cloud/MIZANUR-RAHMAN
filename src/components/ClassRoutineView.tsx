@@ -1686,13 +1686,13 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
         </div>
       ) : (
       /* Desktop Weekly Timetable Grid */
-      <AnimatePresence mode="wait" initial={false}>
+      <AnimatePresence mode="wait">
       <motion.div
         key={`${selectedClass?.id}_${selectedSection?.id}_grid`}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.11 }}
+        transition={{ duration: 0.14 }}
         className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
       >
         <div className="overflow-x-auto">
@@ -1725,9 +1725,23 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {workingDays.map((day, dIdx) => (
-                <tr key={day} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                  <td className="py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800">
+              {workingDays.map((day, dIdx) => {
+                const rowDelay = Math.min(0.24, dIdx * 0.042);
+                return (
+                <motion.tr
+                  key={day}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={dragSource ? undefined : { scale: 1.004 }}
+                  transition={{
+                    duration: 0.24,
+                    delay: rowDelay,
+                    ease: SLOT_EASE,
+                    scale: { duration: 0.18, ease: SLOT_EASE },
+                  }}
+                  className="group/row relative origin-center hover:z-10 hover:bg-emerald-50/35 dark:hover:bg-emerald-950/20 transition-colors duration-200"
+                >
+                  <td className="py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800 transition-[background-color,color,box-shadow] duration-200 group-hover/row:bg-emerald-50/65 dark:group-hover/row:bg-emerald-950/35 group-hover/row:text-[#145343] dark:group-hover/row:text-emerald-300 group-hover/row:shadow-[inset_2px_0_0_0_#10b981,inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_2px_0_0_0_#34d399,inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]">
                     {day}
                   </td>
 
@@ -1736,13 +1750,13 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                     const isDismissed = selectedClass
                       ? isSlotDismissed(selectedClass, day, period.periodIndex, selectedSectionId, workingDays)
                       : false;
-                    const slotDelay = Math.min(0.17, dIdx * 0.016 + pIdx * 0.01);
+                    const slotDelay = Math.min(0.32, rowDelay + pIdx * 0.009);
 
                     if (isBreak) {
                       return (
                         <td
                           key={period.periodIndex}
-                          className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20"
+                          className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                         >
                           <motion.div
                             initial={{ opacity: 0, y: 6, scale: 0.97 }}
@@ -1763,7 +1777,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                       return (
                         <td
                           key={period.periodIndex}
-                          className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30"
+                          className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                         >
                           <motion.div
                             initial={{ opacity: 0, y: 6, scale: 0.97 }}
@@ -1807,7 +1821,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                           }
                         }}
                         onDrop={e => handleCellDrop(e, day, period.periodIndex)}
-                        className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                        className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                       >
                         {slotEntries.length === 1 ? (
                           (() => {
@@ -2036,8 +2050,9 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                       </td>
                     );
                   })}
-                </tr>
-              ))}
+                </motion.tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

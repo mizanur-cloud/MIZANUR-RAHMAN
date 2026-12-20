@@ -144,6 +144,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { LoginModal } from './components/LoginModal';
 import { ControlPanelView } from './components/ControlPanelView';
 import { LiveDashboardView } from './components/LiveDashboardView';
+import { HomeDashboardView } from './components/HomeDashboardView';
 import { AnnualPlanDashboardView } from './components/AnnualPlanDashboardView';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { SchoolCrestLogo } from './components/SchoolCrestLogo';
@@ -194,6 +195,7 @@ function getTeacherDeepLinkFromUrl(): { tab?: WorkspaceTab; teacherId?: string }
 }
 
 const WORKSPACE_TAB_ORDER: WorkspaceTab[] = [
+  'home',
   'live',
   'classes',
   'teachers',
@@ -345,7 +347,7 @@ export default function App() {
     tab: WorkspaceTab;
     dir: number;
   }>(() => ({
-    tab: initialDeepLink.tab || 'classes',
+    tab: initialDeepLink.tab || 'home',
     dir: 1,
   }));
 
@@ -443,7 +445,7 @@ export default function App() {
       window.history.replaceState(null, '', '/');
     }
     setSecretRouteRequested(false);
-    setActiveTab('classes');
+    setActiveTab('home');
   }, []);
 
   // Cloud Firestore real-time synchronization (Single Source of Truth + PII isolation)
@@ -813,10 +815,10 @@ export default function App() {
       setIsSettingsOpen(false);
       setIsSmartImportOpen(false);
       setIsConflictModalOpen(false);
-      setActiveTab(prev => (prev === 'proxy' || prev === 'conflicts' ? 'classes' : prev));
+      setActiveTab(prev => (prev === 'proxy' || prev === 'conflicts' ? 'home' : prev));
     }
     if (!isSuperAdmin) {
-      setActiveTab(prev => (prev === 'control-panel' ? 'classes' : prev));
+      setActiveTab(prev => (prev === 'control-panel' ? 'home' : prev));
     }
   }, [canEdit, isSuperAdmin]);
 
@@ -2893,6 +2895,7 @@ export default function App() {
             warningCount={warningCount}
             canEdit={canEdit}
             isSuperAdmin={isSuperAdmin}
+            onOpenHomeDashboard={() => setActiveTab('home')}
             onOpenLiveDashboard={() => setActiveTab('live')}
             onOpenAnnualPlan={() => setActiveTab('annual-plan')}
             onOpenAcademicCalendar={() => setActiveTab('academic-calendar')}
@@ -2988,6 +2991,45 @@ export default function App() {
                     <div>Principal: {data.settings.principalName}</div>
                   </div>
                 </div>
+              )}
+
+              {activeTab === 'home' && (
+                <HomeDashboardView
+                  classes={data.classes}
+                  teachers={data.teachers}
+                  subjects={data.subjects}
+                  entries={data.entries}
+                  settings={calendarScopedSettings}
+                  workingDays={data.settings.workingDays}
+                  periodTimings={data.settings.periodTimings}
+                  proxyLogs={proxyLogs}
+                  dailyAbsences={dailyAbsences}
+                  annualPlans={annualPlans}
+                  lessonPlans={lessonPlans}
+                  offDates={combinedCalendarOffDates}
+                  calendarOverrides={combinedCalendarOverrides}
+                  selectedCalendarYear={selectedCalendarYear}
+                  errorCount={errorCount}
+                  warningCount={warningCount}
+                  canEdit={canEdit}
+                  isSuperAdmin={isSuperAdmin}
+                  isAuthenticated={Boolean(firebaseUser)}
+                  onNavigateTab={handleSelectTab}
+                  onOpenClassSection={(cId, sId) => {
+                    setSelectedClassId(cId);
+                    setSelectedSectionId(sId);
+                    setActiveTab('classes');
+                  }}
+                  onOpenAutoGenerate={() => canEdit && setIsAutoGenerateOpen(true)}
+                  onOpenExport={() => setIsExportOpen(true)}
+                  onOpenSettings={() => canEdit && setIsSettingsOpen(true)}
+                  onOpenClassMgmt={() => canEdit && setIsClassMgmtOpen(true)}
+                  onOpenTeacherMgmt={() => canEdit && setIsTeacherMgmtOpen(true)}
+                  onOpenSubjectMgmt={() => canEdit && setIsSubjectMgmtOpen(true)}
+                  onOpenSmartImport={() => canEdit && setIsSmartImportOpen(true)}
+                  onOpenHelpAndInstall={() => setIsHelpAndInstallOpen(true)}
+                  onOpenLogin={() => setIsLoginOpen(true)}
+                />
               )}
 
               {activeTab === 'live' && (

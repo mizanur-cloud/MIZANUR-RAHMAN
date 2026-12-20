@@ -31,6 +31,7 @@ import {
   CalendarDays,
   Moon,
   Sun,
+  LayoutGrid,
 } from 'lucide-react';
 import { WorkspaceTab } from './Navbar';
 import { useViewMode } from '../context/ViewModeContext';
@@ -139,13 +140,14 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
 
   const isMenuRouteActive =
     isOpenMenu ||
+    activeTab === 'live' ||
     activeTab === 'annual-plan' ||
     activeTab === 'academic-calendar' ||
     activeTab === 'conflicts' ||
     activeTab === 'control-panel' ||
     (canEdit && activeTab === 'master');
 
-  const isLiveActive = !isOpenMenu && activeTab === 'live';
+  const isHomeActive = !isOpenMenu && activeTab === 'home';
   const isClassesActive = !isOpenMenu && activeTab === 'classes';
   const isTeachersActive = !isOpenMenu && activeTab === 'teachers';
   const isFourthTabActive = !isOpenMenu && (canEdit ? activeTab === 'proxy' : activeTab === 'master');
@@ -163,17 +165,17 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
               type="button"
               whileTap={{ scale: 0.9 }}
               onClick={() => {
-                setActiveTab('live');
+                setActiveTab('home');
                 setIsOpenMenu(false);
               }}
-              aria-current={isLiveActive ? 'page' : undefined}
+              aria-current={isHomeActive ? 'page' : undefined}
               className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                isLiveActive
+                isHomeActive
                   ? 'text-[#145343] dark:text-emerald-400 font-bold'
                   : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
               }`}
             >
-              {isLiveActive && (
+              {isHomeActive && (
                 <>
                   <motion.span
                     layoutId="mobile-dock-active-bar"
@@ -190,14 +192,14 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                 </>
               )}
               <motion.span
-                animate={{ y: isLiveActive ? -1 : 0, scale: isLiveActive ? 1.08 : 1 }}
+                animate={{ y: isHomeActive ? -1 : 0, scale: isHomeActive ? 1.08 : 1 }}
                 transition={DOCK_SPRING}
                 className="relative z-10 flex items-center justify-center"
               >
-                <Radio className="w-[19px] h-[19px]" />
+                <LayoutGrid className="w-[19px] h-[19px]" />
               </motion.span>
-              <span className="relative z-10 text-[10px] leading-none tracking-tight truncate max-w-full px-0.5" title="Smart Live Dashboard">
-                Smart Live
+              <span className="relative z-10 text-[10px] leading-none tracking-tight truncate max-w-full px-0.5" title="Home Dashboard">
+                Home
               </span>
             </motion.button>
 
@@ -582,6 +584,23 @@ export const MobileNavigationDock: React.FC<MobileNavigationDockProps> = ({
                     অন্যান্য পেজ
                   </div>
                   <div className="grid grid-cols-2 gap-2">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => {
+                        setActiveTab('live');
+                        setIsOpenMenu(false);
+                      }}
+                      className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                        activeTab === 'live'
+                          ? 'bg-[#eef5f2] dark:bg-emerald-950/60 border-[#145343] text-[#145343] dark:text-emerald-300'
+                          : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 text-stone-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Radio className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">Smart Live Monitor</span>
+                    </motion.button>
+
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.96 }}

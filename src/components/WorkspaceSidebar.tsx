@@ -17,6 +17,7 @@ import {
   Radio,
   ClipboardList,
   CalendarDays,
+  LayoutGrid,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { WorkspaceTab } from './Navbar';
@@ -30,6 +31,7 @@ interface WorkspaceSidebarProps {
   warningCount: number;
   canEdit: boolean;
   isSuperAdmin: boolean;
+  onOpenHomeDashboard: () => void;
   onOpenLiveDashboard: () => void;
   onOpenAnnualPlan: () => void;
   onOpenAcademicCalendar: () => void;
@@ -59,6 +61,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   warningCount,
   canEdit,
   isSuperAdmin,
+  onOpenHomeDashboard,
   onOpenLiveDashboard,
   onOpenAnnualPlan,
   onOpenAcademicCalendar,
@@ -88,9 +91,33 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   return (
     <aside className="no-print w-full lg:w-60 shrink-0 space-y-4">
       <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
-        {/* Live Campus Monitor & Annual Plan Quick Shortcuts */}
+        {/* Home Dashboard, Live Campus Monitor & Annual Plan Quick Shortcuts */}
         <LayoutGroup id="sidebar-shortcuts">
           <div className="space-y-1.5">
+            <motion.button
+              type="button"
+              whileHover={{ x: 2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={onOpenHomeDashboard}
+              aria-current={activeTab === 'home' ? 'page' : undefined}
+              className={`relative w-full px-2.5 py-2 text-xs font-bold border rounded-xl transition-colors flex items-center gap-2.5 text-left whitespace-nowrap cursor-pointer ${
+                activeTab === 'home'
+                  ? 'text-[#145343] dark:text-emerald-200 bg-[#dfece6] dark:bg-emerald-900/65 border-[#145343]/40 dark:border-emerald-400/50 shadow-2xs'
+                  : 'text-stone-800 dark:text-slate-100 bg-[#f7f5f0]/85 dark:bg-[#09111c]/80 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/45 hover:text-[#145343] dark:hover:text-emerald-300 border-stone-200/90 dark:border-slate-800'
+              }`}
+            >
+              {activeTab === 'home' && (
+                <motion.span
+                  layoutId="sidebar-shortcut-bar"
+                  transition={SIDEBAR_SPRING}
+                  aria-hidden="true"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#145343] dark:bg-emerald-400"
+                />
+              )}
+              <LayoutGrid className="w-4 h-4 text-[#145343] dark:text-emerald-400 shrink-0" />
+              <span className="truncate">Home Dashboard</span>
+            </motion.button>
+
             <motion.button
               type="button"
               whileHover={{ x: 2 }}

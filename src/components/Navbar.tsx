@@ -23,6 +23,7 @@ import {
   Smartphone,
   BookOpen,
   CalendarDays,
+  LayoutGrid,
 } from 'lucide-react';
 import { AdminStatus, ThemeMood, UserRole } from '../types';
 import { SchoolCrestLogo } from './SchoolCrestLogo';
@@ -30,6 +31,7 @@ import { useViewMode } from '../context/ViewModeContext';
 import { SCHOOL_LOGO_URL } from '../services/logoAsset';
 
 export type WorkspaceTab =
+  | 'home'
   | 'live'
   | 'classes'
   | 'teachers'
@@ -149,8 +151,20 @@ export const Navbar: React.FC<NavbarProps> = ({
     renderSuffix?: () => React.ReactNode;
   }[] = [
     {
+      id: 'home',
+      label: 'Home',
+      isVisible: true,
+      renderIcon: isActive => (
+        <LayoutGrid
+          className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+            isActive ? 'scale-110' : 'group-hover/tab:scale-105'
+          }`}
+        />
+      ),
+    },
+    {
       id: 'live',
-      label: 'Smart Live Dashboard',
+      label: 'Live Monitor',
       isVisible: true,
       renderIcon: isActive => (
         <>
