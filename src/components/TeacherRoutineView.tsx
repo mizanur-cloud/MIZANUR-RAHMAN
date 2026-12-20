@@ -173,16 +173,40 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
     return countMap;
   }, [entries]);
 
-  const filteredTeachers = useMemo(
-    () =>
-      teachers.filter(
-        t =>
-          t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          t.designation.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          t.initials.toLowerCase().includes(searchQuery.toLowerCase())
-      ),
-    [teachers, searchQuery]
-  );
+  const filteredTeachers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(
+      t =>
+        t.name.toLowerCase().includes(q) ||
+        t.designation.toLowerCase().includes(q) ||
+        t.initials.toLowerCase().includes(q)
+    );
+  }, [teachers, searchQuery]);
+
+  // Immediately update selected teacher when searching so the routine switches along with the matched name
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    const q = value.trim().toLowerCase();
+    if (!q) return;
+    const matches = teachers.filter(
+      t =>
+        t.name.toLowerCase().includes(q) ||
+        t.designation.toLowerCase().includes(q) ||
+        t.initials.toLowerCase().includes(q)
+    );
+    if (matches.length > 0 && !matches.some(t => t.id === selectedTeacherId)) {
+      setSelectedTeacherId(matches[0].id);
+    }
+  };
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    if (filteredTeachers.length > 0 && !filteredTeachers.some(t => t.id === selectedTeacherId)) {
+      setSelectedTeacherId(filteredTeachers[0].id);
+    }
+  }, [searchQuery, filteredTeachers, selectedTeacherId, setSelectedTeacherId]);
 
   const teacherEntries = useMemo(
     () => entries.filter(e => e.teacherId === selectedTeacher?.id),
@@ -375,14 +399,24 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <div className="relative flex-1 min-w-0">
-                  <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-stone-400 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     placeholder="শিক্ষক খুঁজুন..."
                     value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                    onChange={e => handleSearchChange(e.target.value)}
+                    className="w-full min-h-[40px] pl-9 pr-8 py-2 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 placeholder:text-stone-400 dark:placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#145343] dark:focus:ring-emerald-400"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => handleSearchChange('')}
+                      aria-label="Clear search"
+                      className="p-1.5 absolute right-1.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 dark:hover:text-slate-200 rounded-lg"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <button
@@ -410,18 +444,28 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
               </div>
 
               <select
-                value={selectedTeacher?.id}
-                onChange={e => setSelectedTeacherId(e.target.value)}
+                value={
+                  filteredTeachers.some(t => t.id === selectedTeacher?.id)
+                    ? selectedTeacher?.id
+                    : filteredTeachers[0]?.id || ''
+                }
+                onChange={e => {
+                  if (e.target.value) setSelectedTeacherId(e.target.value);
+                }}
                 className="w-full min-h-[42px] py-2 px-3 text-xs bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 font-semibold focus:outline-none"
               >
-                {filteredTeachers.map(t => {
-                  const tCount = teacherPhysicalCountMap.get(t.id) || 0;
-                  return (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.initials}) · {tCount} পিরিয়ড
-                    </option>
-                  );
-                })}
+                {filteredTeachers.length === 0 ? (
+                  <option value="">কোনো শিক্ষক পাওয়া যায়নি</option>
+                ) : (
+                  filteredTeachers.map(t => {
+                    const tCount = teacherPhysicalCountMap.get(t.id) || 0;
+                    return (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.initials}) · {tCount} পিরিয়ড
+                      </option>
+                    );
+                  })
+                )}
               </select>
             </div>
 
@@ -594,46 +638,54 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           {/* Teacher Selector Strip */}
           <div className="no-print bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 p-3">
             <div className="flex items-center justify-between gap-4 mb-2">
-              <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Select Faculty Member (সকল শিক্ষক তালিকা)
               </div>
-              <div className="text-xs text-slate-500 font-mono tabular-nums">
-                {teachers.length} faculty
+              <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                {searchQuery.trim()
+                  ? `${filteredTeachers.length}/${teachers.length} faculty`
+                  : `${teachers.length} faculty`}
               </div>
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-              {teachers.map(t => {
-                const isSelected = t.id === selectedTeacher?.id;
-                const tCount = teacherPhysicalCountMap.get(t.id) || 0;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTeacherId(t.id)}
-                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                      isSelected
-                        ? 'text-white font-semibold'
-                        : 'text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700/70'
-                    }`}
-                  >
-                    {isSelected && (
-                      <motion.span
-                        layoutId="teacher-chip-active-desktop"
-                        transition={TAB_SPRING}
-                        className="absolute inset-0 bg-[#145343] rounded-lg"
-                      />
-                    )}
-                    <span className="relative z-10">{t.name}</span>
-                    <span
-                      className={`relative z-10 font-mono text-[10px] tabular-nums ${
-                        isSelected ? 'text-emerald-200' : 'text-stone-400 dark:text-slate-500'
+              {filteredTeachers.length === 0 ? (
+                <div className="py-1.5 px-2 text-xs text-slate-500 dark:text-slate-400">
+                  No matching teacher found for &ldquo;{searchQuery.trim()}&rdquo;.
+                </div>
+              ) : (
+                filteredTeachers.map(t => {
+                  const isSelected = t.id === selectedTeacher?.id;
+                  const tCount = teacherPhysicalCountMap.get(t.id) || 0;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setSelectedTeacherId(t.id)}
+                      className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                        isSelected
+                          ? 'text-white font-semibold'
+                          : 'text-stone-700 dark:text-slate-100 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700/80'
                       }`}
                     >
-                      {t.initials} · {tCount}
-                    </span>
-                  </button>
-                );
-              })}
+                      {isSelected && (
+                        <motion.span
+                          layoutId="teacher-chip-active-desktop"
+                          transition={TAB_SPRING}
+                          className="absolute inset-0 bg-[#145343] rounded-lg"
+                        />
+                      )}
+                      <span className="relative z-10">{t.name}</span>
+                      <span
+                        className={`relative z-10 font-mono text-[10px] tabular-nums ${
+                          isSelected ? 'text-emerald-200' : 'text-stone-500 dark:text-slate-300'
+                        }`}
+                      >
+                        {t.initials} · {tCount}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -642,26 +694,46 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-3 flex-1 max-w-xl">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-slate-400 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     placeholder="Search teacher by name or initials..."
                     value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                    onChange={e => handleSearchChange(e.target.value)}
+                    className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#145343] dark:focus:ring-emerald-400"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => handleSearchChange('')}
+                      aria-label="Clear search"
+                      className="p-1 absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <select
-                  value={selectedTeacher?.id}
-                  onChange={e => setSelectedTeacherId(e.target.value)}
-                  className="py-2 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none font-medium"
+                  value={
+                    filteredTeachers.some(t => t.id === selectedTeacher?.id)
+                      ? selectedTeacher?.id
+                      : filteredTeachers[0]?.id || ''
+                  }
+                  onChange={e => {
+                    if (e.target.value) setSelectedTeacherId(e.target.value);
+                  }}
+                  className="py-2 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none font-medium"
                 >
-                  {filteredTeachers.map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.initials})
-                    </option>
-                  ))}
+                  {filteredTeachers.length === 0 ? (
+                    <option value="">No matching teacher</option>
+                  ) : (
+                    filteredTeachers.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.initials})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 

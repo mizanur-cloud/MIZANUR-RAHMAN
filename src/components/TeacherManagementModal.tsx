@@ -380,7 +380,7 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
               <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                 {isCompactMobile ? 'শিক্ষক ব্যবস্থাপনা (Faculty)' : 'Faculty & Teacher Management (শিক্ষক ব্যবস্থাপনা)'}
               </h2>
-              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                 নতুন শিক্ষক যুক্ত করুন, তথ্য এডিট করুন অথবা শিক্ষক ডিলিট করুন।
               </p>
             </div>
@@ -423,19 +423,19 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
             className={`${
               isCompactMobile
                 ? showMobileList
-                  ? 'w-full flex-1 min-h-0 p-3 flex flex-col overflow-hidden bg-slate-50/50 dark:bg-slate-900/40'
+                  ? 'w-full flex-1 min-h-0 p-3 flex flex-col overflow-hidden bg-slate-50/70 dark:bg-[#08101c]'
                   : 'hidden'
-                : 'w-84 border-r border-slate-200 dark:border-slate-800 p-3 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/40 shrink-0 flex flex-col'
+                : 'w-84 border-r border-slate-200 dark:border-slate-800 p-3 overflow-y-auto bg-slate-50/70 dark:bg-[#08101c] shrink-0 flex flex-col'
             }`}
           >
             <div className="flex items-center justify-between mb-2 px-1 shrink-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 শিক্ষক তালিকা ({filteredTeachers.length}/{teachers.length})
               </span>
               <button
                 type="button"
                 onClick={startAddNew}
-                className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] rounded-lg flex items-center gap-1 shadow-2xs"
+                className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-lg flex items-center gap-1 shadow-2xs transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>নতুন শিক্ষক</span>
@@ -444,20 +444,30 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
 
             {/* Quick Search */}
             <div className="relative mb-2.5">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-400" />
               <input
                 type="text"
                 placeholder="শিক্ষক বা কোড খুঁজুন..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#145343]"
+                className="w-full pl-8 pr-8 py-1.5 text-xs bg-white dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#145343] dark:focus:ring-emerald-400"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="p-1 absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             {/* Teacher Cards */}
             <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto mobile-scroll-smooth pr-0.5">
               {filteredTeachers.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-400">
+                <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
                   কোনো শিক্ষক পাওয়া যায়নি।
                 </div>
               ) : (
@@ -471,23 +481,41 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
                       onClick={() => startEdit(t)}
                       className={`p-2.5 rounded-xl border cursor-pointer transition-all group relative ${
                         isSelected
-                          ? 'border-[#145343] bg-[#eef5f2]/80 dark:border-emerald-600 dark:bg-emerald-950/40 shadow-xs'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-850 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                          ? 'border-[#145343] bg-[#eef5f2] dark:border-emerald-500/80 dark:bg-emerald-950/65 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/85 hover:bg-slate-50 dark:hover:bg-slate-700/80 hover:border-slate-300 dark:hover:border-emerald-500/40'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-1.5">
                         <div className="min-w-0 flex-1">
-                          <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                          <div
+                            className={`font-semibold text-xs truncate ${
+                              isSelected
+                                ? 'text-[#0f3f33] dark:text-emerald-50'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
                             {t.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          <div
+                            className={`text-[11px] truncate mt-0.5 ${
+                              isSelected
+                                ? 'text-[#145343]/85 dark:text-emerald-200/85'
+                                : 'text-slate-500 dark:text-slate-300'
+                            }`}
+                          >
                             {t.designation}
                           </div>
                         </div>
 
                         {/* Badges & Actions */}
                         <div className="flex items-center gap-1 shrink-0">
-                          <span className="text-[10px] px-1.5 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded font-bold">
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                              isSelected
+                                ? 'bg-[#145343] text-white dark:bg-emerald-600 dark:text-white'
+                                : 'bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-emerald-300 border border-transparent dark:border-slate-700'
+                            }`}
+                          >
                             {t.initials}
                           </span>
 
@@ -499,7 +527,7 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
                               promptDelete(t);
                             }}
                             title={`"${t.name}" কে মুছে ফেলুন (Delete)`}
-                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded-md transition-colors"
+                            className="p-1 text-slate-400 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/70 rounded-md transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -507,37 +535,37 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
                       </div>
 
                       {/* Bottom line: subjects + role badges + routine workload badge */}
-                      <div className="flex items-center justify-between gap-1 mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/60 text-[10px]">
-                        <div className="flex items-center gap-1 flex-wrap text-slate-500">
+                      <div className="flex items-center justify-between gap-1 mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-700/70 text-[10px]">
+                        <div className="flex items-center gap-1 flex-wrap text-slate-500 dark:text-slate-300">
                           {t.isBlockTeacher && (
-                            <span className="px-1.5 py-0.2 bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 rounded font-semibold">
+                            <span className="px-1.5 py-0.2 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded font-semibold">
                               ব্লক
                             </span>
                           )}
                           {t.isCoordinator && (
-                            <span className="px-1.5 py-0.2 bg-[#eef5f2] dark:bg-emerald-950 text-[#145343] dark:text-emerald-300 rounded font-semibold">
+                            <span className="px-1.5 py-0.2 bg-[#eef5f2] dark:bg-emerald-900/60 text-[#145343] dark:text-emerald-200 rounded font-semibold">
                               কো-অর্ডিনেটর
                             </span>
                           )}
                           {t.noProxy && !t.isBlockTeacher && !t.isCoordinator && (
-                            <span className="px-1.5 py-0.2 bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 rounded font-semibold">
+                            <span className="px-1.5 py-0.2 bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-200 rounded font-semibold">
                               প্রক্সি মুক্ত
                             </span>
                           )}
                           {t.subjectIds.slice(0, 2).map(sId => (
                             <span
                               key={sId}
-                              className="px-1 py-0.2 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded"
+                              className="px-1.5 py-0.2 bg-slate-100 dark:bg-slate-900/80 text-slate-600 dark:text-slate-200 rounded border border-transparent dark:border-slate-700/70"
                             >
                               {subjectMap.get(sId)?.code || sId}
                             </span>
                           ))}
                           {t.subjectIds.length > 2 && (
-                            <span className="text-slate-400">+{t.subjectIds.length - 2}</span>
+                            <span className="text-slate-500 dark:text-slate-300">+{t.subjectIds.length - 2}</span>
                           )}
                           {((t.unavailablePeriods?.length || 0) > 0 || (t.unavailableSlots?.length || 0) > 0) && (
                             <span
-                              className="px-1.5 py-0.2 bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 rounded font-semibold"
+                              className="px-1.5 py-0.2 bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-200 rounded font-semibold"
                               title="এই শিক্ষকের কিছু পিরিয়ড/সময় বন্ধ নির্ধারিত রয়েছে"
                             >
                               বন্ধ:{' '}
@@ -552,12 +580,12 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
                           title={`নিয়মিত: ${wl.regularWeeklyPeriods} + প্রক্সি: ${wl.proxyWeeklyPeriods} / সাপ্তাহিক লিমিট: ${wl.weeklyMax}`}
                           className={`font-mono font-semibold px-1.5 py-0.2 rounded shrink-0 tabular-nums ${
                             wl.status === 'Overloaded'
-                              ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                              ? 'bg-rose-100 dark:bg-rose-900/70 text-rose-700 dark:text-rose-200'
                               : wl.status === 'Near Limit'
-                              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                              ? 'bg-amber-100 dark:bg-amber-900/70 text-amber-800 dark:text-amber-200'
                               : wl.totalWeeklyLoad > 0
-                              ? 'bg-[#eef5f2] dark:bg-emerald-950/70 text-[#145343] dark:text-emerald-300'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                              ? 'bg-[#eef5f2] dark:bg-emerald-900/65 text-[#145343] dark:text-emerald-200'
+                              : 'bg-slate-100 dark:bg-slate-900/80 text-slate-500 dark:text-slate-300'
                           }`}
                         >
                           {wl.totalWeeklyLoad}/{wl.weeklyMax}
@@ -1134,17 +1162,17 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
                 </div>
               </form>
             ) : (
-              <div className="py-16 text-center text-slate-500">
+              <div className="py-16 text-center text-slate-500 dark:text-slate-400">
                 <Users className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
-                <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                   বাম পাশ থেকে যেকোনো শিক্ষক সিলেক্ট করুন
                 </div>
-                <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto">
                   শিক্ষকের তথ্য পরিবর্তন করতে কার্ডে ক্লিক করুন অথবা ডিলিট করতে কার্ডের লাল ট্র্যাশ (🗑️) আইকনে ক্লিক করুন।
                 </p>
                 <button
                   onClick={startAddNew}
-                  className="mt-4 min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] rounded-lg inline-flex items-center gap-1.5 shadow-xs"
+                  className="mt-4 min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-lg inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন শিক্ষক যোগ করুন</span>
@@ -1155,8 +1183,8 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div className="text-xs text-slate-500 tabular-nums">
+        <div className="px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-between shrink-0">
+          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
             মোট শিক্ষক: <strong>{teachers.length} জন</strong>
           </div>
           <button
