@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion, type Variants } from 'motion/react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -86,7 +86,61 @@ interface HomeDashboardViewProps {
 
 type DayStatusMode = 'regular_class' | 'exam_day' | 'holiday' | 'event_day';
 
-const EASE_CURVE = [0.16, 1, 0.3, 1] as const;
+const EASE_CURVE = [0.22, 1, 0.36, 1] as const;
+
+const createGridVariants = (
+  staggerChildren = 0.06,
+  delayChildren = 0.06
+): Variants => ({
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren,
+      delayChildren,
+    },
+  },
+});
+
+const createSummaryCardVariants = (
+  reduceMotion: boolean,
+  yOffset = 16,
+  duration = 0.42
+): Variants => ({
+  hidden: reduceMotion
+    ? { opacity: 0 }
+    : { opacity: 0, y: yOffset, scale: 0.985 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: {
+      duration: reduceMotion ? 0.15 : duration,
+      ease: EASE_CURVE,
+    },
+  },
+});
+
+const createStatRowVariants = (reduceMotion: boolean): Variants => ({
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: reduceMotion ? 0 : 0.05,
+      delayChildren: reduceMotion ? 0 : 0.14,
+    },
+  },
+});
+
+const createStatItemVariants = (reduceMotion: boolean): Variants => ({
+  hidden: reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: {
+      duration: reduceMotion ? 0.12 : 0.3,
+      ease: EASE_CURVE,
+    },
+  },
+});
 
 const BLOCK_SURFACE_BASE =
   'bg-white/88 dark:bg-[#0c1420]/86 backdrop-blur-md border border-stone-200/85 dark:border-emerald-500/15 rounded-2xl transition-colors duration-200';
@@ -236,7 +290,41 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 }) => {
   const { isMobileView } = useViewMode();
   const { isBn, t } = useLanguage();
+  const prefersReducedMotion = useReducedMotion() ?? false;
   const [now, setNow] = useState<Date>(() => new Date());
+
+  const coreGridVariants = useMemo(
+    () => createGridVariants(prefersReducedMotion ? 0 : 0.065, prefersReducedMotion ? 0 : 0.06),
+    [prefersReducedMotion]
+  );
+  const modulesGridVariants = useMemo(
+    () => createGridVariants(prefersReducedMotion ? 0 : 0.05, prefersReducedMotion ? 0 : 0.12),
+    [prefersReducedMotion]
+  );
+  const governanceGridVariants = useMemo(
+    () => createGridVariants(prefersReducedMotion ? 0 : 0.06, prefersReducedMotion ? 0 : 0.2),
+    [prefersReducedMotion]
+  );
+  const quickActionsGridVariants = useMemo(
+    () => createGridVariants(prefersReducedMotion ? 0 : 0.032, prefersReducedMotion ? 0 : 0.16),
+    [prefersReducedMotion]
+  );
+  const summaryCardVariants = useMemo(
+    () => createSummaryCardVariants(prefersReducedMotion, 16, 0.42),
+    [prefersReducedMotion]
+  );
+  const compactCardVariants = useMemo(
+    () => createSummaryCardVariants(prefersReducedMotion, 12, 0.34),
+    [prefersReducedMotion]
+  );
+  const statRowVariants = useMemo(
+    () => createStatRowVariants(prefersReducedMotion),
+    [prefersReducedMotion]
+  );
+  const statItemVariants = useMemo(
+    () => createStatItemVariants(prefersReducedMotion),
+    [prefersReducedMotion]
+  );
 
   // Tick every second so live clock seconds and countdown remain exact
   useEffect(() => {
@@ -795,9 +883,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     <div className={isMobileView ? 'space-y-4' : 'space-y-5'}>
       {/* Row 1: Institutional School Header matching Live Monitor Style */}
       <motion.section
-        initial={{ opacity: 0, y: 10 }}
+        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.34, ease: EASE_CURVE }}
+        transition={{ duration: prefersReducedMotion ? 0.15 : 0.42, ease: EASE_CURVE }}
         className={`${BLOCK_SURFACE_BASE} overflow-hidden shadow-[0_12px_34px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_44px_-20px_rgba(0,0,0,0.68)]`}
       >
         <div
@@ -884,7 +972,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           </div>
 
           {/* Right: Unified Digital Clock (with Seconds) & Status Pod */}
-          <div
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{
+              duration: prefersReducedMotion ? 0.15 : 0.42,
+              delay: prefersReducedMotion ? 0 : 0.08,
+              ease: EASE_CURVE,
+            }}
             className={`rounded-xl bg-gradient-to-br from-[#0e2d24] to-[#081a15] dark:from-[#09211a] dark:to-[#061118] border border-[#1f5143]/80 dark:border-emerald-500/30 text-white flex items-center justify-between sm:justify-start shrink-0 shadow-xs ${
               isMobileView ? 'px-3 py-2 gap-3' : 'px-3.5 py-2.5 gap-3.5'
             }`}
@@ -914,11 +1009,18 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 {podStatus.value}
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
 
         {/* Academic Calendar & Routine Status Strip */}
-        <div
+        <motion.div
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{
+            duration: prefersReducedMotion ? 0.12 : 0.34,
+            delay: prefersReducedMotion ? 0 : 0.12,
+            ease: EASE_CURVE,
+          }}
           className={`bg-[#f7f5f0]/75 dark:bg-[#08101a]/70 flex items-center justify-between gap-2.5 ${
             isMobileView
               ? 'px-3.5 py-2 text-[11px]'
@@ -938,12 +1040,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               ? todayStr
               : `${isBn ? BN_DAY_MAP[currentDayEnum] : currentDayEnum} · ${todayStr}`}
           </div>
-        </div>
+        </motion.div>
       </motion.section>
 
       {/* Row 2: Priority Focus Bento Grid */}
       <section aria-label={t('Core Features', 'প্রধান ফিচারসমূহ')}>
-        <div className="flex items-center justify-between px-0.5 mb-2.5">
+        <motion.div
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{
+            duration: prefersReducedMotion ? 0.12 : 0.32,
+            delay: prefersReducedMotion ? 0 : 0.04,
+            ease: EASE_CURVE,
+          }}
+          className="flex items-center justify-between px-0.5 mb-2.5"
+        >
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
             {t('Core Features', 'প্রধান ফিচারসমূহ')}
           </h2>
@@ -952,19 +1063,20 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               ? `${classes.length}টি শ্রেণি · ${teachers.length} জন শিক্ষক · ${entries.length}টি পিরিয়ড`
               : `${classes.length} classes · ${teachers.length} teachers · ${entries.length} periods`}
           </span>
-        </div>
+        </motion.div>
 
-        <div
+        <motion.div
+          variants={coreGridVariants}
+          initial="hidden"
+          animate="visible"
           className={`grid ${
             isMobileView ? 'grid-cols-1 gap-3' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4'
           }`}
         >
           {/* Hero Focus Block: Live Monitor */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.36, delay: 0.05, ease: EASE_CURVE }}
-            whileHover={{ y: -2 }}
+            variants={summaryCardVariants}
+            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
             onClick={() => onNavigateTab('live')}
             role="button"
             tabIndex={0}
@@ -1102,8 +1214,11 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </div>
 
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3 pt-4 border-t border-[#145343]/12 dark:border-emerald-400/15">
-                <div>
+              <motion.div
+                variants={statRowVariants}
+                className="grid grid-cols-3 gap-3 pt-4 border-t border-[#145343]/12 dark:border-emerald-400/15"
+              >
+                <motion.div variants={statItemVariants}>
                   <div className="text-[11px] text-stone-600 dark:text-slate-400">
                     {!isSchoolOpenToday
                       ? t('Next Day Slots', 'পরবর্তী দিনের ক্লাস')
@@ -1118,8 +1233,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                       ? liveMetrics.ongoingCount
                       : liveMetrics.todayTotalPeriods}
                   </div>
-                </div>
-                <div>
+                </motion.div>
+                <motion.div variants={statItemVariants}>
                   <div className="text-[11px] text-stone-600 dark:text-slate-400">
                     {isSchoolOpenToday
                       ? t('Free Teachers', 'ফ্রি শিক্ষক')
@@ -1130,8 +1245,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                       ? liveMetrics.availableTeachersCount
                       : routineStats.teachersWithSlots}
                   </div>
-                </div>
-                <div>
+                </motion.div>
+                <motion.div variants={statItemVariants}>
                   <div className="text-[11px] text-stone-600 dark:text-slate-400">
                     {t('Absent Today', 'আজ অনুপস্থিত')}
                   </div>
@@ -1144,8 +1259,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   >
                     {liveMetrics.absentTeachersCount}
                   </div>
-                </div>
-              </div>
+                </motion.div>
+              </motion.div>
 
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#145343] group-hover:bg-[#0f3f33] dark:bg-emerald-600 dark:group-hover:bg-emerald-500 text-white text-xs font-bold transition-colors">
@@ -1168,10 +1283,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
           {/* Secondary Focus Block: Class Routines */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.36, delay: 0.1, ease: EASE_CURVE }}
-            whileHover={{ y: -2 }}
+            variants={summaryCardVariants}
+            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
             onClick={() => onNavigateTab('classes')}
             role="button"
             tabIndex={0}
@@ -1256,10 +1369,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {/* Secondary Focus Block #2: Proxy & WhatsApp (Editors) OR Teacher Routines (Viewers) */}
           {canEdit ? (
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.36, delay: 0.14, ease: EASE_CURVE }}
-              whileHover={{ y: -2 }}
+              variants={summaryCardVariants}
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
               onClick={() => onNavigateTab('proxy')}
               role="button"
               tabIndex={0}
@@ -1323,10 +1434,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </motion.div>
           ) : (
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.36, delay: 0.14, ease: EASE_CURVE }}
-              whileHover={{ y: -2 }}
+              variants={summaryCardVariants}
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
               onClick={() => onNavigateTab('teachers')}
               role="button"
               tabIndex={0}
@@ -1378,18 +1487,30 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               </div>
             </motion.div>
           )}
-        </div>
+        </motion.div>
       </section>
 
       {/* Row 3: Workspace Modules */}
       <section aria-label={t('Workspace Modules', 'ওয়ার্কস্পেস মডিউলসমূহ')}>
-        <div className="flex items-center justify-between px-0.5 mb-2.5">
+        <motion.div
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{
+            duration: prefersReducedMotion ? 0.12 : 0.32,
+            delay: prefersReducedMotion ? 0 : 0.1,
+            ease: EASE_CURVE,
+          }}
+          className="flex items-center justify-between px-0.5 mb-2.5"
+        >
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
             {t('Workspace Modules', 'ওয়ার্কস্পেস মডিউলসমূহ')}
           </h2>
-        </div>
+        </motion.div>
 
-        <div
+        <motion.div
+          variants={modulesGridVariants}
+          initial="hidden"
+          animate="visible"
           className={`grid gap-3.5 ${
             isMobileView ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'
           }`}
@@ -1398,11 +1519,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {canEdit && (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.32, delay: 0.16, ease: EASE_CURVE }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.99 }}
+              variants={summaryCardVariants}
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
               onClick={() => onNavigateTab('teachers')}
               className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 text-left flex flex-col justify-between gap-3.5`}
             >
@@ -1437,11 +1556,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {/* Master Matrix */}
           <motion.button
             type="button"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, delay: 0.19, ease: EASE_CURVE }}
-            whileHover={{ y: -2 }}
-            whileTap={{ scale: 0.99 }}
+            variants={summaryCardVariants}
+            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
             onClick={() => onNavigateTab('master')}
             className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 text-left flex flex-col justify-between gap-3.5`}
           >
@@ -1477,11 +1594,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {/* Annual Lesson Plan */}
           <motion.button
             type="button"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, delay: 0.22, ease: EASE_CURVE }}
-            whileHover={{ y: -2 }}
-            whileTap={{ scale: 0.99 }}
+            variants={summaryCardVariants}
+            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
             onClick={() => onNavigateTab('annual-plan')}
             className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 text-left flex flex-col justify-between gap-3.5`}
           >
@@ -1525,11 +1640,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {/* Academic Calendar */}
           <motion.button
             type="button"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, delay: 0.25, ease: EASE_CURVE }}
-            whileHover={{ y: -2 }}
-            whileTap={{ scale: 0.99 }}
+            variants={summaryCardVariants}
+            whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
             onClick={() => onNavigateTab('academic-calendar')}
             className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 text-left flex flex-col justify-between gap-3.5`}
           >
@@ -1569,11 +1682,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {!canEdit && (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.32, delay: 0.28, ease: EASE_CURVE }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.99 }}
+              variants={summaryCardVariants}
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
               onClick={onOpenExport}
               className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 text-left flex flex-col justify-between gap-3.5`}
             >
@@ -1604,22 +1715,23 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               </div>
             </motion.button>
           )}
-        </div>
+        </motion.div>
 
         {/* Admin Governance Row (Audit + Control Panel) */}
         {canEdit && (
-          <div
+          <motion.div
+            variants={governanceGridVariants}
+            initial="hidden"
+            animate="visible"
             className={`grid gap-3.5 mt-3.5 ${
               isSuperAdmin && !isMobileView ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
             }`}
           >
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: 0.28, ease: EASE_CURVE }}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.99 }}
+              variants={summaryCardVariants}
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
               onClick={() => onNavigateTab('conflicts')}
               className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 flex items-center justify-between gap-4 text-left`}
             >
@@ -1680,11 +1792,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             {isSuperAdmin && (
               <motion.button
                 type="button"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.3, ease: EASE_CURVE }}
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.99 }}
+                variants={summaryCardVariants}
+                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
                 onClick={() => onNavigateTab('control-panel')}
                 className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} group p-4 flex items-center justify-between gap-4 text-left`}
               >
@@ -1707,38 +1817,48 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#145343] dark:group-hover:text-emerald-400 transition-transform group-hover:translate-x-0.5 shrink-0" />
               </motion.button>
             )}
-          </div>
+          </motion.div>
         )}
       </section>
 
       {/* Row 4: Quick Actions & Tools */}
       <section aria-label={t('Quick Actions & Tools', 'দ্রুত টুলস ও সহায়তা')}>
-        <div className="flex items-center justify-between px-0.5 mb-2.5">
+        <motion.div
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{
+            duration: prefersReducedMotion ? 0.12 : 0.32,
+            delay: prefersReducedMotion ? 0 : 0.14,
+            ease: EASE_CURVE,
+          }}
+          className="flex items-center justify-between px-0.5 mb-2.5"
+        >
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
             {canEdit
               ? t('Quick Actions & Setup', 'দ্রুত টুলস ও সেটআপ')
               : t('Quick Tools & Support', 'দ্রুত টুলস ও সহায়তা')}
           </h2>
-        </div>
+        </motion.div>
 
-        <div
+        <motion.div
+          variants={quickActionsGridVariants}
+          initial="hidden"
+          animate="visible"
           className={`grid gap-2.5 ${
             isMobileView
               ? 'grid-cols-2'
               : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7'
           }`}
         >
-          {quickActions.map((action, idx) => {
+          {quickActions.map(action => {
             const Icon = action.icon;
             return (
               <motion.button
                 key={action.id}
                 type="button"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.26, delay: 0.22 + idx * 0.025, ease: EASE_CURVE }}
-                whileHover={{ y: -2 }}
-                whileTap={{ scale: 0.97 }}
+                variants={compactCardVariants}
+                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
                 onClick={action.onClick}
                 className={`${BLOCK_SURFACE_BASE} ${BLOCK_INTERACTIVE_HOVER} p-3 text-left flex flex-col gap-2 min-h-[78px]`}
               >
@@ -1754,7 +1874,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               </motion.button>
             );
           })}
-        </div>
+        </motion.div>
       </section>
     </div>
   );
