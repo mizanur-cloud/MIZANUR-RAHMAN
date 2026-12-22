@@ -1352,8 +1352,8 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="overflow-x-auto mobile-scroll-smooth">
+              <table className="w-full min-w-[720px] text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                     <th className="py-3 px-4 font-semibold">Day</th>
@@ -1446,21 +1446,245 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
           )}
         </motion.div>
         </AnimatePresence>
-      ) : (
+      ) : isMobileView ? (
         <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${selectedTeacher?.id}_mobile_grid`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.11 }}
+            className="bg-white/92 dark:bg-[#0c1420]/90 backdrop-blur-md rounded-xl border border-stone-200/90 dark:border-emerald-500/20 overflow-hidden"
+          >
+            <table className="w-full table-fixed border-collapse text-left">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200">
+                  <th className="w-[34px] py-1.5 px-0.5 text-center text-[7.5px] font-bold uppercase tracking-tight bg-slate-100/90 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">
+                    Day
+                  </th>
+                  {allDisplayPeriods.map(p => {
+                    const isBreak = p.isBreak || p.isLocked;
+                    const compactStart = (p.startTime || '').replace(/\s?(AM|PM)/i, '');
+                    const compactEnd = (p.endTime || '').replace(/\s?(AM|PM)/i, '');
+                    if (isBreak) {
+                      return (
+                        <th
+                          key={p.periodIndex}
+                          className="w-[21px] py-1 px-0 text-center align-middle bg-amber-50 dark:bg-amber-950/60 border-x border-amber-200/80 dark:border-amber-900/50 text-amber-800 dark:text-amber-300"
+                        >
+                          <div className="text-[8px] leading-none">☕</div>
+                        </th>
+                      );
+                    }
+                    return (
+                      <th
+                        key={p.periodIndex}
+                        className="py-1.5 px-[1px] text-center align-middle border-r border-slate-100 dark:border-slate-700/60 last:border-r-0"
+                      >
+                        <div className="text-[8.5px] font-extrabold leading-none text-slate-800 dark:text-slate-100">
+                          P{p.periodIndex}
+                        </div>
+                        <div className="text-[5.8px] font-mono tabular-nums leading-[1.15] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <div>{compactStart}</div>
+                          <div>{compactEnd}</div>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {workingDays.map((day, dIdx) => (
+                  <tr key={day} className="align-stretch">
+                    <td className="w-[34px] py-1 px-0.5 text-center align-middle font-bold text-[8px] text-slate-800 dark:text-slate-100 bg-slate-50/90 dark:bg-slate-800/55 border-r border-slate-200 dark:border-slate-700">
+                      {day.slice(0, 3)}
+                    </td>
+
+                    {allDisplayPeriods.map((period, pIdx) => {
+                      const isBreak = period.isBreak || period.isLocked;
+                      const slotDelay = Math.min(0.14, dIdx * 0.014 + pIdx * 0.008);
+
+                      if (isBreak) {
+                        if (dIdx > 0) return null;
+                        const compactBreakStart = (period.startTime || '').replace(/\s?(AM|PM)/i, '');
+                        const compactBreakEnd = (period.endTime || '').replace(/\s?(AM|PM)/i, '');
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            rowSpan={workingDays.length}
+                            className="w-[21px] p-0 text-center align-middle border-x border-amber-200/80 dark:border-amber-900/50 bg-amber-50/65 dark:bg-amber-950/35 select-none"
+                          >
+                            <div className="flex flex-col items-center justify-center gap-1 py-2">
+                              <span className="[writing-mode:vertical-rl] rotate-180 text-[7.5px] font-bold tracking-wide text-amber-800 dark:text-amber-200 whitespace-nowrap">
+                                টিফিন বিরতি
+                              </span>
+                              <span className="[writing-mode:vertical-rl] rotate-180 text-[5.8px] font-mono tabular-nums text-amber-700/80 dark:text-amber-400/80 whitespace-nowrap">
+                                {compactBreakStart}–{compactBreakEnd}
+                              </span>
+                            </div>
+                          </td>
+                        );
+                      }
+
+                      const slotMatches =
+                        teacherSlotMap.get(`${day}_${period.periodIndex}`) || [];
+                      const hasConflict = slotMatches.some(m => conflictEntryIdSet.has(m.id));
+
+                      if (slotMatches.length === 0) {
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                          >
+                            <motion.div
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.14, delay: slotDelay, ease: SLOT_EASE }}
+                              className="h-[46px] flex items-center justify-center text-slate-300 dark:text-slate-600 text-[6.5px] rounded border border-dashed border-slate-200/70 dark:border-slate-800"
+                            >
+                              Free
+                            </motion.div>
+                          </td>
+                        );
+                      }
+
+                      if (slotMatches.length === 1) {
+                        const match = slotMatches[0];
+                        const cls = classMap.get(match.classId);
+                        const sec = cls?.sections.find(s => s.id === match.sectionId);
+                        const sub = subjectMap.get(match.subjectId);
+                        const shortCls = (cls?.name || '').replace(/^Class\s+/i, '');
+                        const shortSec = (sec?.name || '').replace(/^(Section|Sec)\s+/i, '');
+                        const room = match.room || sec?.roomNumber;
+
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                          >
+                            <motion.div
+                              initial={{ opacity: 0, y: 5 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
+                              whileTap={readOnly ? undefined : { scale: 0.96 }}
+                              onClick={() => {
+                                if (!readOnly) {
+                                  onOpenEditSlot(match.classId, match.sectionId, day, period.periodIndex);
+                                }
+                              }}
+                              title={`${cls?.name || ''} · ${sec?.name || ''} — ${sub?.name || ''}${room ? ` [${room}]` : ''}`}
+                              className={`h-[46px] p-[2.5px] rounded border text-left flex flex-col justify-between overflow-hidden ${
+                                readOnly ? 'cursor-default' : 'cursor-pointer'
+                              } ${
+                                hasConflict
+                                  ? 'bg-amber-50 dark:bg-amber-950/45 border-amber-300 dark:border-amber-700'
+                                  : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center gap-[2px] text-[6.5px] font-extrabold text-[#145343] dark:text-emerald-300 leading-[1.08] truncate">
+                                <span
+                                  className="w-1 h-1 rounded-full shrink-0"
+                                  style={{ backgroundColor: sub?.color || '#145343' }}
+                                />
+                                <span className="truncate">
+                                  {shortCls}{shortSec ? `·${shortSec}` : ''}
+                                </span>
+                              </div>
+                              <div className="text-[6px] font-semibold text-slate-900 dark:text-slate-100 leading-[1.1] line-clamp-2 break-words">
+                                {sub?.name}
+                              </div>
+                              {room && (
+                                <div className="text-[5.5px] font-mono text-slate-400 dark:text-slate-400 leading-none truncate">
+                                  [{room}]
+                                </div>
+                              )}
+                            </motion.div>
+                          </td>
+                        );
+                      }
+
+                      const firstMatch = slotMatches[0];
+                      const firstSub = subjectMap.get(firstMatch.subjectId);
+                      const allHindu = slotMatches.every(
+                        m =>
+                          isHinduReligionSubject(m.subjectId, subjects) &&
+                          isHinduReligionRoom(m.room, settings)
+                      );
+
+                      return (
+                        <td
+                          key={period.periodIndex}
+                          className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                        >
+                          <motion.div
+                            initial={{ opacity: 0, y: 5 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
+                            whileTap={readOnly ? undefined : { scale: 0.96 }}
+                            onClick={() => {
+                              if (!readOnly) {
+                                onOpenEditSlot(firstMatch.classId, firstMatch.sectionId, day, period.periodIndex);
+                              }
+                            }}
+                            title={slotMatches
+                              .map(m => {
+                                const c = classMap.get(m.classId);
+                                const s = c?.sections.find(sec => sec.id === m.sectionId);
+                                return `${c?.name} (${s?.name})`;
+                              })
+                              .join(', ')}
+                            className={`h-[46px] p-[2.5px] rounded border text-left flex flex-col justify-between overflow-hidden ${
+                              readOnly ? 'cursor-default' : 'cursor-pointer'
+                            } ${
+                              hasConflict
+                                ? 'bg-amber-50 dark:bg-amber-950/45 border-amber-300 dark:border-amber-700'
+                                : allHindu
+                                ? 'bg-[#eef5f2]/90 dark:bg-emerald-950/45 border-[#bfd5cc] dark:border-emerald-800'
+                                : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            <div className="text-[6px] font-bold text-[#145343] dark:text-emerald-300 leading-[1.08] truncate">
+                              {allHindu ? `Comb ${slotMatches.length}` : `${slotMatches.length} Sec`}
+                            </div>
+                            <div className="text-[5.8px] font-semibold text-slate-800 dark:text-slate-100 leading-[1.1] line-clamp-2 break-words">
+                              {slotMatches
+                                .map(m => {
+                                  const c = classMap.get(m.classId);
+                                  const s = c?.sections.find(sec => sec.id === m.sectionId);
+                                  const shortCls = (c?.name || '').replace(/^Class\s+/i, '');
+                                  const shortSec = (s?.name || '').replace(/^(Section|Sec)\s+/i, '');
+                                  return `${shortCls}${shortSec}`.trim();
+                                })
+                                .join('·')}
+                            </div>
+                            <div className="text-[5.5px] text-slate-500 dark:text-slate-400 leading-none truncate">
+                              {firstSub?.name}
+                            </div>
+                          </motion.div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </motion.div>
+        </AnimatePresence>
+      ) : (
+        <AnimatePresence mode="wait">
         <motion.div
           key={`${selectedTeacher?.id}_grid`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.11 }}
+          transition={{ duration: 0.14 }}
           className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
         >
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse table-fixed">
+          <div className="overflow-x-auto mobile-scroll-smooth">
+            <table className="w-full min-w-[820px] text-left border-collapse table-fixed">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
-                  <th className="py-2.5 px-3 font-semibold uppercase tracking-wider w-24 shrink-0 bg-slate-100/60 dark:bg-slate-800">
+                  <th className="sticky left-0 z-10 py-2.5 px-3 font-semibold uppercase tracking-wider w-24 shrink-0 bg-slate-100/95 dark:bg-slate-800">
                     Day
                   </th>
                   {allDisplayPeriods.map(p => {
@@ -1486,21 +1710,35 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                {workingDays.map((day, dIdx) => (
-                  <tr key={day} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                    <td className="py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800">
+                {workingDays.map((day, dIdx) => {
+                  const rowDelay = Math.min(0.24, dIdx * 0.042);
+                  return (
+                  <motion.tr
+                    key={day}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    whileHover={{ scale: 1.004 }}
+                    transition={{
+                      duration: 0.24,
+                      delay: rowDelay,
+                      ease: SLOT_EASE,
+                      scale: { duration: 0.18, ease: SLOT_EASE },
+                    }}
+                    className="group/row relative origin-center hover:z-10 hover:bg-emerald-50/35 dark:hover:bg-emerald-950/20 transition-colors duration-200"
+                  >
+                    <td className="sticky left-0 z-10 py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/95 dark:bg-slate-800/90 border-r border-slate-200 dark:border-slate-800 transition-[background-color,color,box-shadow] duration-200 group-hover/row:bg-emerald-50/95 dark:group-hover/row:bg-emerald-950/75 group-hover/row:text-[#145343] dark:group-hover/row:text-emerald-300 group-hover/row:shadow-[inset_2px_0_0_0_#10b981,inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_2px_0_0_0_#34d399,inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]">
                       {day}
                     </td>
 
                     {allDisplayPeriods.map((period, pIdx) => {
                       const isBreak = period.isBreak || period.isLocked;
-                      const slotDelay = Math.min(0.17, dIdx * 0.016 + pIdx * 0.01);
+                      const slotDelay = Math.min(0.32, rowDelay + pIdx * 0.009);
 
                       if (isBreak) {
                         return (
                           <td
                             key={period.periodIndex}
-                            className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20"
+                            className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                           >
                             <motion.div
                               initial={{ opacity: 0, y: 6, scale: 0.97 }}
@@ -1509,7 +1747,9 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                               className="h-14 rounded-lg border border-dashed border-amber-200 dark:border-amber-800/60 flex flex-col items-center justify-center text-amber-700 dark:text-amber-300 cursor-not-allowed select-none"
                             >
                               <span className="text-[11px] font-bold">☕ টিফিন বিরতি</span>
-                              <span className="text-[9px] text-amber-600/80 font-medium">লক 🔒</span>
+                              <span className="text-[9px] text-amber-600/80 dark:text-amber-400/80 font-medium">
+                                লক 🔒
+                              </span>
                             </motion.div>
                           </td>
                         );
@@ -1523,13 +1763,13 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                         return (
                           <td
                             key={period.periodIndex}
-                            className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                            className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                           >
                             <motion.div
-                              initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              transition={{ duration: 0.16, delay: slotDelay, ease: SLOT_EASE }}
-                              className="h-14 flex items-center justify-center text-slate-300 dark:text-slate-700 text-[11px] rounded-lg border border-dashed border-slate-100 dark:border-slate-800/60"
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              transition={{ duration: 0.16, delay: slotDelay }}
+                              className="w-full h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs text-slate-300 dark:text-slate-700 select-none"
                             >
                               Free
                             </motion.div>
@@ -1542,11 +1782,12 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                         const cls = classMap.get(match.classId);
                         const sec = cls?.sections.find(s => s.id === match.sectionId);
                         const sub = subjectMap.get(match.subjectId);
+                        const room = match.room || sec?.roomNumber;
 
                         return (
                           <td
                             key={period.periodIndex}
-                            className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                            className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                           >
                             <motion.div
                               initial={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -1559,24 +1800,45 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                                   onOpenEditSlot(match.classId, match.sectionId, day, period.periodIndex);
                                 }
                               }}
-                              className={`p-1.5 rounded-lg border text-left transition-colors h-14 flex flex-col justify-between ${
+                              title={`${cls?.name || ''} · ${sec?.name || ''} — ${sub?.name || ''}${room ? ` [${room}]` : ''}`}
+                              className={`group relative p-2 rounded-lg border text-left transition-colors h-14 flex flex-col justify-between ${
                                 readOnly ? 'cursor-default' : 'cursor-pointer'
                               } ${
                                 hasConflict
-                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
-                                  : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-[#145343] dark:hover:border-emerald-500'
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 ring-1 ring-amber-400'
+                                  : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/80 hover:border-[#145343] dark:hover:border-emerald-500'
                               }`}
                             >
-                              <div className="text-[11px] font-bold text-[#145343] dark:text-emerald-300 truncate">
-                                {cls?.name} · {sec?.name}
+                              <div className="flex items-center justify-between gap-1">
+                                <div className="font-bold text-[11px] text-slate-900 dark:text-slate-100 truncate flex items-center gap-1">
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: sub?.color || '#145343' }}
+                                  />
+                                  <span className="truncate">{sub?.name || 'Class'}</span>
+                                </div>
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={e => {
+                                      e.stopPropagation();
+                                      onClearSlot(match.id);
+                                    }}
+                                    title="Remove class"
+                                    className="no-print hidden group-hover:block p-0.5 text-slate-400 hover:text-rose-600 rounded shrink-0"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
                               </div>
-                              <div className="text-[10px] text-slate-600 dark:text-slate-300 truncate flex items-center justify-between gap-1">
-                                <span className="font-semibold text-slate-900 dark:text-white truncate">
-                                  {sub?.name}
+
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate flex items-center justify-between gap-1">
+                                <span className="truncate font-medium text-[#145343] dark:text-emerald-400">
+                                  {cls?.name} · {sec?.name}
                                 </span>
-                                {(match.room || sec?.roomNumber) && (
-                                  <span className="text-[9px] text-slate-400 font-mono shrink-0">
-                                    [{match.room || sec?.roomNumber}]
+                                {room && (
+                                  <span className="text-[9px] font-mono text-slate-400 shrink-0">
+                                    [{room}]
                                   </span>
                                 )}
                               </div>
@@ -1585,7 +1847,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                         );
                       }
 
-                      // Multi-section combined period (e.g. Combined Hindu Religion in Room 307)
+                      // Multi-section combined period (matching ClassRoutineView parallel card style)
                       const firstMatch = slotMatches[0];
                       const firstSub = subjectMap.get(firstMatch.subjectId);
                       const allHindu = slotMatches.every(
@@ -1597,7 +1859,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                       return (
                         <td
                           key={period.periodIndex}
-                          className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                          className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                         >
                           <motion.div
                             initial={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -1614,46 +1876,73 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                               .map(m => {
                                 const c = classMap.get(m.classId);
                                 const s = c?.sections.find(sec => sec.id === m.sectionId);
-                                return `${c?.name} (${s?.name})`;
+                                return `${c?.name} (${s?.name}) — ${subjectMap.get(m.subjectId)?.name || ''}`;
                               })
                               .join(', ')}
-                            className={`p-1.5 rounded-lg border text-left transition-colors min-h-[56px] flex flex-col justify-between ${
+                            className={`p-1 rounded-lg border transition-colors min-h-14 flex flex-col justify-center gap-1 ${
                               readOnly ? 'cursor-default' : 'cursor-pointer'
                             } ${
                               hasConflict
-                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 ring-1 ring-amber-400'
                                 : allHindu
-                                ? 'bg-[#eef5f2]/80 dark:bg-emerald-950/35 border-[#bfd5cc] dark:border-emerald-800 hover:border-[#145343]'
-                                : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-[#145343] dark:hover:border-emerald-500'
+                                ? 'border-[#bfd5cc] dark:border-emerald-800/80 bg-[#eef5f2]/60 dark:bg-emerald-950/30 hover:border-[#145343]'
+                                : 'border-[#bfd5cc] dark:border-emerald-800/80 bg-[#eef5f2]/60 dark:bg-emerald-950/30 hover:border-[#145343]'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-[#145343] dark:text-emerald-300">
-                              <span className="truncate">
-                                {allHindu ? `Combined ${slotMatches.length} Sec` : `${slotMatches.length} Classes`}
-                              </span>
-                              <span className="font-mono text-[9px] shrink-0">
-                                [{firstMatch.room || combinedHinduRoom}]
-                              </span>
-                            </div>
-                            <div className="text-[9.5px] font-semibold text-slate-800 dark:text-slate-100 leading-tight line-clamp-2">
-                              {slotMatches
-                                .map(m => {
-                                  const c = classMap.get(m.classId);
-                                  const s = c?.sections.find(sec => sec.id === m.sectionId);
-                                  const shortCls = (c?.name || '').replace(/^Class\s+/i, '');
-                                  return `${shortCls} ${s?.name || ''}`.trim();
-                                })
-                                .join(' · ')}
-                            </div>
-                            <div className="text-[9px] text-slate-500 dark:text-slate-400 truncate">
-                              {firstSub?.name}
-                            </div>
+                            {slotMatches.map(match => {
+                              const c = classMap.get(match.classId);
+                              const s = c?.sections.find(sec => sec.id === match.sectionId);
+                              const sub = subjectMap.get(match.subjectId);
+                              const shortCls = (c?.name || '').replace(/^Class\s+/i, '');
+                              const matchConflict = conflictEntryIdSet.has(match.id);
+                              const room = match.room || (allHindu ? combinedHinduRoom : s?.roomNumber);
+
+                              return (
+                                <div
+                                  key={match.id}
+                                  className={`group/item flex items-center justify-between gap-1 px-1.5 py-0.5 rounded text-left text-[10px] ${
+                                    matchConflict
+                                      ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200'
+                                      : 'bg-white/90 dark:bg-slate-800/90 text-slate-800 dark:text-slate-100'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <span
+                                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: sub?.color || firstSub?.color || '#145343' }}
+                                    />
+                                    <span className="font-bold truncate">
+                                      {shortCls} {s?.name || ''}
+                                    </span>
+                                    {room && (
+                                      <span className="text-[9px] text-slate-500 dark:text-slate-400 font-mono shrink-0">
+                                        [{room}]
+                                      </span>
+                                    )}
+                                  </div>
+                                  {!readOnly && (
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        onClearSlot(match.id);
+                                      }}
+                                      title="Remove this class"
+                                      className="no-print hidden group-hover/item:block p-0.5 text-slate-400 hover:text-rose-600 rounded shrink-0"
+                                    >
+                                      <Trash2 className="w-2.5 h-2.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </motion.div>
                         </td>
                       );
                     })}
-                  </tr>
-                ))}
+                  </motion.tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

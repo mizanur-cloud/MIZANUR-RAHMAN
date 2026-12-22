@@ -33,8 +33,10 @@ import {
   Check,
   UserCheck,
   GripVertical,
+  CalendarDays,
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { BENGALI_DAY_NAMES, isSlotDismissed, getTierBadgeInfo } from '../services/scheduleTiers';
 import { resolveLiveSlotStatus } from '../services/livePeriodClock';
 import { exportSectionDocx } from '../services/exportDocx';
@@ -147,6 +149,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
   const [isEditingClassTeacher, setIsEditingClassTeacher] = useState(false);
   const [secPeriodDrafts, setSecPeriodDrafts] = useState<Record<string, string>>({});
   const { isMobileView } = useViewMode();
+  const { isBn, t } = useLanguage();
   const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('cards');
   const [mobileDay, setMobileDay] = useState<DayOfWeek>(() => {
     const todayMap: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -243,6 +246,73 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
       subjectCountMap: subCounts,
     };
   }, [sectionEntries]);
+
+  const activeDay: DayOfWeek = isMobileView
+    ? activeMobileDay
+    : liveStatus.isWorkingDay
+    ? liveStatus.todayEnum
+    : workingDays[0] || 'Sunday';
+
+  const dailySlotStats = useMemo(() => {
+    const openPeriods = selectedClass
+      ? periodTimings.filter(
+          p =>
+            !p.isBreak &&
+            !p.isLocked &&
+            !isSlotDismissed(selectedClass, activeDay, p.periodIndex, selectedSection?.id, workingDays)
+        )
+      : [];
+    const total = openPeriods.length;
+    const scheduled = openPeriods.filter(
+      p => (sectionEntrySlotMap.get(`${activeDay}_${p.periodIndex}`)?.length || 0) > 0
+    ).length;
+    const remaining = Math.max(0, total - scheduled);
+    const pct = total > 0 ? Math.min(100, Math.round((scheduled / total) * 100)) : 0;
+    const isToday = liveStatus.isWorkingDay && activeDay === liveStatus.todayEnum;
+    return {
+      day: activeDay,
+      total,
+      scheduled,
+      remaining,
+      pct,
+      isToday,
+      isComplete: total > 0 && remaining === 0,
+      isEmpty: scheduled === 0,
+    };
+  }, [
+    selectedClass,
+    selectedSection?.id,
+    periodTimings,
+    activeDay,
+    workingDays,
+    sectionEntrySlotMap,
+    liveStatus.isWorkingDay,
+    liveStatus.todayEnum,
+  ]);
+
+  const activeDayShortLabel = isBn
+    ? BENGALI_DAY_NAMES[dailySlotStats.day]?.replace('বার', '') || dailySlotStats.day.slice(0, 3)
+    : dailySlotStats.day.slice(0, 3);
+  const activeDayFullLabel = isBn
+    ? BENGALI_DAY_NAMES[dailySlotStats.day] || dailySlotStats.day
+    : dailySlotStats.day;
+
+  const dailyBadgeClasses = dailySlotStats.isComplete
+    ? 'bg-[#eef5f2] dark:bg-emerald-950/55 border-[#bfd5cc] dark:border-emerald-800/80 text-[#145343] dark:text-emerald-300'
+    : dailySlotStats.isEmpty
+    ? 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200/80 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+    : 'bg-stone-50 dark:bg-slate-800/85 border-stone-200/90 dark:border-slate-700 text-stone-700 dark:text-slate-200';
+
+  const dailyBadgeBarColor = dailySlotStats.isComplete
+    ? 'bg-[#145343] dark:bg-emerald-400'
+    : dailySlotStats.isEmpty
+    ? 'bg-amber-500/70 dark:bg-amber-400/70'
+    : 'bg-[#145343] dark:bg-emerald-500';
+
+  const dailyBadgeTooltip = t(
+    `${activeDayFullLabel}${dailySlotStats.isToday ? ' (Today)' : ''}: ${dailySlotStats.scheduled} of ${dailySlotStats.total} periods scheduled, ${dailySlotStats.remaining} remaining`,
+    `${activeDayFullLabel}${dailySlotStats.isToday ? ' (আজ)' : ''}: মোট ${dailySlotStats.total}টির মধ্যে ${dailySlotStats.scheduled}টি ক্লাস নির্ধারিত, বাকি ${dailySlotStats.remaining}টি`
+  );
 
   const allDisplayPeriods = periodTimings;
   const isPlayNur = selectedClass ? isPlayOrNursery(selectedClass) : false;
@@ -711,6 +781,45 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               <span>টুলস ও এক্সপোর্ট</span>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showMobileActions ? 'rotate-180' : ''}`} />
             </button>
+          </div>
+
+          {/* Visual Daily Class Counter Badge (Mobile Header) */}
+          <div
+            title={dailyBadgeTooltip}
+            className={`flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border text-[11px] transition-colors ${dailyBadgeClasses}`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              {dailySlotStats.isComplete ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <CalendarDays className="w-3.5 h-3.5 shrink-0 opacity-85" />
+              )}
+              <span className="font-bold truncate">
+                {activeDayShortLabel}
+                {dailySlotStats.isToday ? ` · ${t('Today', 'আজ')}` : ''}
+              </span>
+              <span className="opacity-40">·</span>
+              <span className="font-mono tabular-nums font-bold">
+                {dailySlotStats.scheduled}/{dailySlotStats.total}
+              </span>
+              <span className="opacity-80 hidden sm:inline truncate">
+                {t('scheduled', 'নির্ধারিত')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-12 h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${dailyBadgeBarColor}`}
+                  style={{ width: `${dailySlotStats.pct}%` }}
+                />
+              </div>
+              <span className="font-mono tabular-nums font-semibold">
+                {dailySlotStats.isComplete
+                  ? t('Full', 'পূর্ণ')
+                  : `${dailySlotStats.remaining} ${t('left', 'বাকি')}`}
+              </span>
+            </div>
           </div>
 
           {/* Expandable Mobile Actions & Exports */}
@@ -1186,13 +1295,45 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                   </>
                 )}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
                 {!readOnly && (
                   <span className="no-print hidden xl:inline-flex items-center gap-1 text-[11px] font-medium text-[#145343] dark:text-emerald-400">
                     <GripVertical className="w-3 h-3" />
                     <span>কার্ড টেনে বদল করুন</span>
                   </span>
                 )}
+                {/* Visual Daily Class Counter Badge (Desktop Header) */}
+                <div
+                  title={dailyBadgeTooltip}
+                  className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${dailyBadgeClasses}`}
+                >
+                  {dailySlotStats.isComplete ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <CalendarDays className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                  )}
+                  <span className="font-semibold">
+                    {activeDayShortLabel}
+                    {dailySlotStats.isToday ? ` (${t('Today', 'আজ')})` : ''}:
+                  </span>
+                  <span className="font-mono tabular-nums font-bold">
+                    {dailySlotStats.scheduled}
+                    <span className="opacity-60 font-normal">/{dailySlotStats.total}</span>
+                  </span>
+                  <div className="w-12 h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${dailyBadgeBarColor}`}
+                      style={{ width: `${dailySlotStats.pct}%` }}
+                    />
+                  </div>
+                  <span className="opacity-35">|</span>
+                  <span className="font-semibold font-mono tabular-nums">
+                    {dailySlotStats.isComplete
+                      ? t('0 left · Full', 'বাকি ০ · পূর্ণ')
+                      : `${dailySlotStats.remaining} ${t('left', 'বাকি')}`}
+                  </span>
+                </div>
+                <span className="hidden sm:inline opacity-30">·</span>
                 <span>
                   Weekly Periods:{' '}
                   <strong className="font-mono text-slate-900 dark:text-white tabular-nums">
@@ -1684,6 +1825,261 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           </motion.div>
           </AnimatePresence>
         </div>
+      ) : isMobileView ? (
+        /* Compact No-Scroll Mobile Full Grid (matches Teacher Routine mobile grid) */
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${selectedClass?.id}_${selectedSection?.id}_mobile_grid`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.11 }}
+            className="bg-white/92 dark:bg-[#0c1420]/90 backdrop-blur-md rounded-xl border border-stone-200/90 dark:border-emerald-500/20 overflow-hidden"
+          >
+            <table className="w-full table-fixed border-collapse text-left">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200">
+                  <th className="w-[34px] py-1.5 px-0.5 text-center text-[7.5px] font-bold uppercase tracking-tight bg-slate-100/90 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">
+                    Day
+                  </th>
+                  {allDisplayPeriods.map(p => {
+                    const isBreak = p.isBreak || p.isLocked;
+                    const compactStart = (p.startTime || '').replace(/\s?(AM|PM)/i, '');
+                    const compactEnd = (p.endTime || '').replace(/\s?(AM|PM)/i, '');
+                    if (isBreak) {
+                      return (
+                        <th
+                          key={p.periodIndex}
+                          className="w-[21px] py-1 px-0 text-center align-middle bg-amber-50 dark:bg-amber-950/60 border-x border-amber-200/80 dark:border-amber-900/50 text-amber-800 dark:text-amber-300"
+                        >
+                          <div className="text-[8px] leading-none">☕</div>
+                        </th>
+                      );
+                    }
+                    return (
+                      <th
+                        key={p.periodIndex}
+                        className="py-1.5 px-[1px] text-center align-middle border-r border-slate-100 dark:border-slate-700/60 last:border-r-0"
+                      >
+                        <div className="text-[8.5px] font-extrabold leading-none text-slate-800 dark:text-slate-100">
+                          P{p.periodIndex}
+                        </div>
+                        <div className="text-[5.8px] font-mono tabular-nums leading-[1.15] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <div>{compactStart}</div>
+                          <div>{compactEnd}</div>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {workingDays.map((day, dIdx) => (
+                  <tr key={day} className="align-stretch">
+                    <td className="w-[34px] py-1 px-0.5 text-center align-middle font-bold text-[8px] text-slate-800 dark:text-slate-100 bg-slate-50/90 dark:bg-slate-800/55 border-r border-slate-200 dark:border-slate-700">
+                      {day.slice(0, 3)}
+                    </td>
+
+                    {allDisplayPeriods.map((period, pIdx) => {
+                      const isBreak = period.isBreak || period.isLocked;
+                      const isDismissed = selectedClass
+                        ? isSlotDismissed(selectedClass, day, period.periodIndex, selectedSectionId, workingDays)
+                        : false;
+                      const slotDelay = Math.min(0.14, dIdx * 0.014 + pIdx * 0.008);
+
+                      if (isBreak) {
+                        if (dIdx > 0) return null;
+                        const compactBreakStart = (period.startTime || '').replace(/\s?(AM|PM)/i, '');
+                        const compactBreakEnd = (period.endTime || '').replace(/\s?(AM|PM)/i, '');
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            rowSpan={workingDays.length}
+                            className="w-[21px] p-0 text-center align-middle border-x border-amber-200/80 dark:border-amber-900/50 bg-amber-50/65 dark:bg-amber-950/35 select-none"
+                          >
+                            <div className="flex flex-col items-center justify-center gap-1 py-2">
+                              <span className="[writing-mode:vertical-rl] rotate-180 text-[7.5px] font-bold tracking-wide text-amber-800 dark:text-amber-200 whitespace-nowrap">
+                                টিফিন বিরতি
+                              </span>
+                              <span className="[writing-mode:vertical-rl] rotate-180 text-[5.8px] font-mono tabular-nums text-amber-700/80 dark:text-amber-400/80 whitespace-nowrap">
+                                {compactBreakStart}–{compactBreakEnd}
+                              </span>
+                            </div>
+                          </td>
+                        );
+                      }
+
+                      if (isDismissed) {
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30"
+                          >
+                            <motion.div
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.14, delay: slotDelay, ease: SLOT_EASE }}
+                              className="h-[46px] flex items-center justify-center text-slate-400 dark:text-slate-500 text-[6px] font-semibold rounded border border-dashed border-slate-200 dark:border-slate-800 select-none"
+                            >
+                              {t('Off', 'ছুটি')}
+                            </motion.div>
+                          </td>
+                        );
+                      }
+
+                      const slotEntries =
+                        sectionEntrySlotMap.get(`${day}_${period.periodIndex}`) || [];
+                      const isSelectedSwapSource =
+                        isSwapMode && swapSource?.day === day && swapSource?.periodIndex === period.periodIndex;
+
+                      if (slotEntries.length === 0) {
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                          >
+                            {readOnly ? (
+                              <motion.div
+                                initial={{ opacity: 0, y: 4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.14, delay: slotDelay, ease: SLOT_EASE }}
+                                className="h-[46px] flex items-center justify-center text-slate-300 dark:text-slate-600 text-[7px] rounded border border-dashed border-slate-200/70 dark:border-slate-800"
+                              >
+                                —
+                              </motion.div>
+                            ) : (
+                              <motion.button
+                                type="button"
+                                initial={{ opacity: 0, y: 4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.14, delay: slotDelay, ease: SLOT_EASE }}
+                                whileTap={{ scale: 0.95 }}
+                                onClick={() => handleSlotClick(day, period.periodIndex)}
+                                aria-label={`${day} P${period.periodIndex} assign`}
+                                className={`w-full h-[46px] flex items-center justify-center rounded border border-dashed transition-colors ${
+                                  isSelectedSwapSource
+                                    ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-700'
+                                    : isSwapMode
+                                    ? 'border-amber-300 dark:border-amber-800 text-amber-600'
+                                    : 'border-slate-200/80 dark:border-slate-800 text-slate-300 dark:text-slate-600 active:border-[#145343] active:text-[#145343]'
+                                }`}
+                              >
+                                <Plus className="w-3 h-3" />
+                              </motion.button>
+                            )}
+                          </td>
+                        );
+                      }
+
+                      if (slotEntries.length === 1) {
+                        const entry = slotEntries[0];
+                        const subject = subjectMap.get(entry.subjectId);
+                        const teacher = teacherMap.get(entry.teacherId);
+                        const hasConflict = conflictEntryIds.has(entry.id);
+
+                        return (
+                          <td
+                            key={period.periodIndex}
+                            className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                          >
+                            <motion.div
+                              initial={{ opacity: 0, y: 5 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
+                              whileTap={readOnly ? undefined : { scale: 0.96 }}
+                              onClick={() => handleSlotClick(day, period.periodIndex)}
+                              title={`${subject?.name || 'Class'}${teacher?.name ? ` — ${teacher.name} (${teacher.initials})` : ''}${entry.room ? ` [${entry.room}]` : ''}`}
+                              className={`h-[46px] p-[2.5px] rounded border text-left flex flex-col justify-between overflow-hidden ${
+                                readOnly ? 'cursor-default' : 'cursor-pointer'
+                              } ${
+                                isSelectedSwapSource
+                                  ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-500 ring-1 ring-amber-500'
+                                  : hasConflict
+                                  ? 'bg-amber-50 dark:bg-amber-950/45 border-amber-300 dark:border-amber-700'
+                                  : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center gap-[2px] min-w-0">
+                                <span
+                                  className="w-1 h-1 rounded-full shrink-0"
+                                  style={{ backgroundColor: subject?.color || '#145343' }}
+                                />
+                                <span className="text-[6.2px] font-bold text-slate-900 dark:text-slate-100 leading-[1.08] truncate">
+                                  {subject?.name || 'Class'}
+                                </span>
+                              </div>
+                              <div className="text-[6px] font-extrabold text-[#145343] dark:text-emerald-300 leading-[1.08] truncate">
+                                {teacher?.initials || '—'}
+                              </div>
+                              {entry.room && (
+                                <div className="text-[5.2px] font-mono text-slate-400 dark:text-slate-400 leading-none truncate">
+                                  [{entry.room}]
+                                </div>
+                              )}
+                            </motion.div>
+                          </td>
+                        );
+                      }
+
+                      // Parallel / multi-entry slot
+                      const hasConflict = slotEntries.some(e => conflictEntryIds.has(e.id));
+                      return (
+                        <td
+                          key={period.periodIndex}
+                          className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
+                        >
+                          <motion.div
+                            initial={{ opacity: 0, y: 5 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
+                            whileTap={readOnly ? undefined : { scale: 0.96 }}
+                            onClick={() => handleSlotClick(day, period.periodIndex)}
+                            title={slotEntries
+                              .map(e => {
+                                const sub = subjectMap.get(e.subjectId);
+                                const tch = teacherMap.get(e.teacherId);
+                                return `${sub?.name || 'Class'} (${tch?.initials || '—'})`;
+                              })
+                              .join(', ')}
+                            className={`h-[46px] p-[2px] rounded border text-left flex flex-col justify-center gap-[1.5px] overflow-hidden ${
+                              readOnly ? 'cursor-default' : 'cursor-pointer'
+                            } ${
+                              isSelectedSwapSource
+                                ? 'bg-amber-100 dark:bg-amber-950 border-amber-500 ring-1 ring-amber-500'
+                                : hasConflict
+                                ? 'bg-amber-50 dark:bg-amber-950/45 border-amber-300 dark:border-amber-700'
+                                : 'bg-[#eef5f2]/90 dark:bg-emerald-950/45 border-[#bfd5cc] dark:border-emerald-800'
+                            }`}
+                          >
+                            {slotEntries.map(entry => {
+                              const subject = subjectMap.get(entry.subjectId);
+                              const teacher = teacherMap.get(entry.teacherId);
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className="flex items-center gap-[2px] bg-white/90 dark:bg-slate-800/90 rounded-[2px] px-[2px] py-[0.5px] min-w-0"
+                                >
+                                  <span
+                                    className="w-1 h-1 rounded-full shrink-0"
+                                    style={{ backgroundColor: subject?.color || '#145343' }}
+                                  />
+                                  <span className="text-[5.3px] font-bold text-slate-900 dark:text-slate-100 leading-none truncate">
+                                    {subject?.code || subject?.name}
+                                    {teacher?.initials ? `·${teacher.initials}` : ''}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </motion.div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </motion.div>
+        </AnimatePresence>
       ) : (
       /* Desktop Weekly Timetable Grid */
       <AnimatePresence mode="wait">
