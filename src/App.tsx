@@ -257,6 +257,50 @@ export default function App() {
   const [dailyAbsences, setDailyAbsences] = useState<Record<string, DailyAbsenceRecord>>({});
   const [annualPlans, setAnnualPlans] = useState<AnnualSubjectPlan[]>(() => loadStoredAnnualPlans());
   const [lessonPlans, setLessonPlans] = useState<LessonPlanEntry[]>(() => loadStoredLessonPlans());
+
+  // Undo / Redo History Stacks for File Uploads & Edits across Annual Plans, Syllabus, and Academic Calendar
+  type AnnualPlanHistoryEntry = {
+    label: string;
+    at: number;
+    before: AnnualSubjectPlan[];
+    after: AnnualSubjectPlan[];
+    createdIds: string[];
+  };
+  type LessonPlanHistoryEntry = {
+    label: string;
+    at: number;
+    before: LessonPlanEntry[];
+    after: LessonPlanEntry[];
+  };
+  type CalendarHistoryEntry = {
+    label: string;
+    at: number;
+    yearKey: SupportedCalendarYear;
+    beforeCal: AcademicCalendarDoc;
+    afterCal: AcademicCalendarDoc;
+    beforePlans?: AnnualSubjectPlan[];
+    afterPlans?: AnnualSubjectPlan[];
+    createdPlanIds?: string[];
+  };
+
+  const MAX_MODULE_HISTORY = 15;
+  const [annualPlanPast, setAnnualPlanPast] = useState<AnnualPlanHistoryEntry[]>([]);
+  const [annualPlanFuture, setAnnualPlanFuture] = useState<AnnualPlanHistoryEntry[]>([]);
+  const annualPlanPastRef = useRef<AnnualPlanHistoryEntry[]>([]);
+  const annualPlanFutureRef = useRef<AnnualPlanHistoryEntry[]>([]);
+
+  const [lessonPlanPast, setLessonPlanPast] = useState<LessonPlanHistoryEntry[]>([]);
+  const [lessonPlanFuture, setLessonPlanFuture] = useState<LessonPlanHistoryEntry[]>([]);
+  const lessonPlanPastRef = useRef<LessonPlanHistoryEntry[]>([]);
+  const lessonPlanFutureRef = useRef<LessonPlanHistoryEntry[]>([]);
+
+  const [calendarPast, setCalendarPast] = useState<CalendarHistoryEntry[]>([]);
+  const [calendarFuture, setCalendarFuture] = useState<CalendarHistoryEntry[]>([]);
+  const calendarPastRef = useRef<CalendarHistoryEntry[]>([]);
+  const calendarFutureRef = useRef<CalendarHistoryEntry[]>([]);
+
+  const [isModuleUndoRedoBusy, setIsModuleUndoRedoBusy] = useState(false);
+
   const [selectedCalendarYear, setSelectedCalendarYear] = useState<SupportedCalendarYear>(() =>
     loadStoredActiveCalendarYear()
   );
@@ -957,6 +1001,410 @@ export default function App() {
     });
   }, [canEdit, email, displayName, isSuperAdmin, showNotice]);
 
+  const pushAnnualPlanHistory = useCallback(
+    (label: string, before: AnnualSubjectPlan[], after: AnnualSubjectPlan[], createdIds: string[] = []) => {
+      const entry: AnnualPlanHistoryEntry = { label, at: Date.now(), before, after, createdIds };
+      const nextPast = [...annualPlanPastRef.current.slice(-(MAX_MODULE_HISTORY - 1)), entry];
+      annualPlanPastRef.current = nextPast;
+      annualPlanFutureRef.current = [];
+      setAnnualPlanPast(nextPast);
+      setAnnualPlanFuture([]);
+    },
+    []
+  );
+
+  const pushLessonPlanHistory = useCallback(
+    (label: string, before: LessonPlanEntry[], after: LessonPlanEntry[]) => {
+      const entry: LessonPlanHistoryEntry = { label, at: Date.now(), before, after };
+      const nextPast = [...lessonPlanPastRef.current.slice(-(MAX_MODULE_HISTORY - 1)), entry];
+      lessonPlanPastRef.current = nextPast;
+      lessonPlanFutureRef.current = [];
+      setLessonPlanPast(nextPast);
+      setLessonPlanFuture([]);
+    },
+    []
+  );
+
+  const pushCalendarHistory = useCallback(
+    (yearKey: SupportedCalendarYear, label: string, beforeCal: AcademicCalendarDoc, afterCal: AcademicCalendarDoc) => {
+      const entry: CalendarHistoryEntry = { label, at: Date.now(), yearKey, beforeCal, afterCal };
+      const nextPast = [...calendarPastRef.current.slice(-(MAX_MODULE_HISTORY - 1)), entry];
+      calendarPastRef.current = nextPast;
+      calendarFutureRef.current = [];
+      setCalendarPast(nextPast);
+      setCalendarFuture([]);
+    },
+    []
+  );
+
+  const applyAnnualPlanSnapshot = useCallback(
+    async (
+      targets: AnnualSubjectPlan[],
+      clearIds: string[],
+      summary: string
+    ) => {
+      if (!email || !firebaseUser) return;
+      const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+      const nowIso = new Date().toISOString();
+      const normalizedToSave: AnnualSubjectPlan[] = targets.map(p => ({
+        ...p,
+        updatedAt: nowIso,
+        updatedByUid: firebaseUser.uid,
+        updatedByName: displayName,
+      }));
+      const clearSet = new Set(clearIds);
+
+      setAnnualPlans(prev => {
+        const byId = new Map(prev.map(p => [p.id, p]));
+        normalizedToSave.forEach(p => byId.set(p.id, p));
+        clearIds.forEach(id => {
+          const cur = byId.get(id);
+          if (cur) {
+            byId.set(id, {
+              ...cur,
+              topics: [],
+              fileRefs: [],
+              completedClasses: 0,
+              updatedAt: nowIso,
+              updatedByUid: firebaseUser.uid,
+              updatedByName: displayName,
+            });
+          }
+        });
+        const next = Array.from(byId.values());
+        saveStoredAnnualPlans(next);
+        return next;
+      });
+
+      const cloudWrites: Promise<unknown>[] = normalizedToSave.map(plan =>
+        saveAnnualPlanToCloud({
+          plan,
+          actorUid: firebaseUser.uid,
+          actorEmail: email,
+          actorName: displayName,
+          actorRole,
+          summary,
+        }).catch(err => console.error('Annual plan undo/redo cloud sync failed:', err))
+      );
+
+      clearSet.forEach(id => {
+        const existing = annualPlans.find(p => p.id === id);
+        if (existing) {
+          cloudWrites.push(
+            saveAnnualPlanToCloud({
+              plan: {
+                ...existing,
+                topics: [],
+                fileRefs: [],
+                completedClasses: 0,
+                updatedAt: nowIso,
+                updatedByUid: firebaseUser.uid,
+                updatedByName: displayName,
+              },
+              actorUid: firebaseUser.uid,
+              actorEmail: email,
+              actorName: displayName,
+              actorRole,
+              summary,
+            }).catch(err => console.error('Annual plan undo clear cloud sync failed:', err))
+          );
+        }
+      });
+
+      await Promise.all(cloudWrites);
+    },
+    [email, firebaseUser, isSuperAdmin, displayName, annualPlans]
+  );
+
+  const handleUndoAnnualPlan = useCallback(async () => {
+    if (!canEdit || !email || !firebaseUser || isModuleUndoRedoBusy) return;
+    const prevPast = annualPlanPastRef.current;
+    if (prevPast.length === 0) return;
+
+    const entry = prevPast[prevPast.length - 1];
+    const nextPast = prevPast.slice(0, -1);
+    const nextFuture = [entry, ...annualPlanFutureRef.current.slice(0, MAX_MODULE_HISTORY - 1)];
+    annualPlanPastRef.current = nextPast;
+    annualPlanFutureRef.current = nextFuture;
+    setAnnualPlanPast(nextPast);
+    setAnnualPlanFuture(nextFuture);
+
+    setIsModuleUndoRedoBusy(true);
+    try {
+      await applyAnnualPlanSnapshot(
+        entry.before,
+        entry.createdIds,
+        `Annual Lesson Plan Undo: ${entry.label}`
+      );
+      showNotice(`পূর্বের অবস্থায় ফিরে যাওয়া হয়েছে (Undo): ${entry.label}`);
+    } finally {
+      setIsModuleUndoRedoBusy(false);
+    }
+  }, [canEdit, email, firebaseUser, isModuleUndoRedoBusy, applyAnnualPlanSnapshot, showNotice]);
+
+  const handleRedoAnnualPlan = useCallback(async () => {
+    if (!canEdit || !email || !firebaseUser || isModuleUndoRedoBusy) return;
+    const prevFuture = annualPlanFutureRef.current;
+    if (prevFuture.length === 0) return;
+
+    const [entry, ...restFuture] = prevFuture;
+    const nextPast = [...annualPlanPastRef.current.slice(-(MAX_MODULE_HISTORY - 1)), entry];
+    annualPlanPastRef.current = nextPast;
+    annualPlanFutureRef.current = restFuture;
+    setAnnualPlanPast(nextPast);
+    setAnnualPlanFuture(restFuture);
+
+    setIsModuleUndoRedoBusy(true);
+    try {
+      await applyAnnualPlanSnapshot(
+        entry.after,
+        [],
+        `Annual Lesson Plan Redo: ${entry.label}`
+      );
+      showNotice(`পুনরায় প্রয়োগ করা হয়েছে (Redo): ${entry.label}`);
+    } finally {
+      setIsModuleUndoRedoBusy(false);
+    }
+  }, [canEdit, email, firebaseUser, isModuleUndoRedoBusy, applyAnnualPlanSnapshot, showNotice]);
+
+  const applyLessonPlanListSnapshot = useCallback(
+    async (
+      targetList: LessonPlanEntry[],
+      currentList: LessonPlanEntry[],
+      summary: string
+    ) => {
+      if (!email || !firebaseUser) return;
+      const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+      const targetById = new Map(targetList.map(p => [p.id, p]));
+      const currentById = new Map(currentList.map(p => [p.id, p]));
+      const toDeleteIds = Array.from(currentById.keys()).filter(id => !targetById.has(id));
+      const toUpsert = targetList.filter(p => {
+        const cur = currentById.get(p.id);
+        return !cur || JSON.stringify(cur) !== JSON.stringify(p);
+      });
+
+      setLessonPlans(targetList);
+      saveStoredLessonPlans(targetList);
+
+      const writes: Promise<unknown>[] = [];
+      if (toUpsert.length > 0) {
+        writes.push(
+          bulkImportLessonPlansToCloud({
+            plans: toUpsert,
+            actorUid: firebaseUser.uid,
+            actorEmail: email,
+            actorName: displayName,
+            actorRole,
+          }).catch(err => console.error('Lesson plan undo/redo upsert failed:', err))
+        );
+      }
+      toDeleteIds.forEach(planId => {
+        writes.push(
+          deleteLessonPlanFromCloud({
+            planId,
+            actorEmail: email,
+            actorName: displayName,
+            actorRole,
+            summary,
+          }).catch(err => console.error('Lesson plan undo/redo delete failed:', err))
+        );
+      });
+      await Promise.all(writes);
+    },
+    [email, firebaseUser, isSuperAdmin, displayName]
+  );
+
+  const handleUndoLessonPlan = useCallback(async () => {
+    if (!canEdit || !email || !firebaseUser || isModuleUndoRedoBusy) return;
+    const prevPast = lessonPlanPastRef.current;
+    if (prevPast.length === 0) return;
+
+    const entry = prevPast[prevPast.length - 1];
+    const nextPast = prevPast.slice(0, -1);
+    const nextFuture = [entry, ...lessonPlanFutureRef.current.slice(0, MAX_MODULE_HISTORY - 1)];
+    lessonPlanPastRef.current = nextPast;
+    lessonPlanFutureRef.current = nextFuture;
+    setLessonPlanPast(nextPast);
+    setLessonPlanFuture(nextFuture);
+
+    setIsModuleUndoRedoBusy(true);
+    try {
+      await applyLessonPlanListSnapshot(
+        entry.before,
+        entry.after,
+        `Syllabus Undo: ${entry.label}`
+      );
+      showNotice(`পূর্বের অবস্থায় ফিরে যাওয়া হয়েছে (Undo): ${entry.label}`);
+    } finally {
+      setIsModuleUndoRedoBusy(false);
+    }
+  }, [canEdit, email, firebaseUser, isModuleUndoRedoBusy, applyLessonPlanListSnapshot, showNotice]);
+
+  const handleRedoLessonPlan = useCallback(async () => {
+    if (!canEdit || !email || !firebaseUser || isModuleUndoRedoBusy) return;
+    const prevFuture = lessonPlanFutureRef.current;
+    if (prevFuture.length === 0) return;
+
+    const [entry, ...restFuture] = prevFuture;
+    const nextPast = [...lessonPlanPastRef.current.slice(-(MAX_MODULE_HISTORY - 1)), entry];
+    lessonPlanPastRef.current = nextPast;
+    lessonPlanFutureRef.current = restFuture;
+    setLessonPlanPast(nextPast);
+    setLessonPlanFuture(restFuture);
+
+    setIsModuleUndoRedoBusy(true);
+    try {
+      await applyLessonPlanListSnapshot(
+        entry.after,
+        entry.before,
+        `Syllabus Redo: ${entry.label}`
+      );
+      showNotice(`পুনরায় প্রয়োগ করা হয়েছে (Redo): ${entry.label}`);
+    } finally {
+      setIsModuleUndoRedoBusy(false);
+    }
+  }, [canEdit, email, firebaseUser, isModuleUndoRedoBusy, applyLessonPlanListSnapshot, showNotice]);
+
+  const handleUndoCalendar = useCallback(async () => {
+    if (!canEdit || !email || !firebaseUser || isModuleUndoRedoBusy) return;
+    const prevPast = calendarPastRef.current;
+    if (prevPast.length === 0) return;
+
+    const entry = prevPast[prevPast.length - 1];
+    const nextPast = prevPast.slice(0, -1);
+    const nextFuture = [entry, ...calendarFutureRef.current.slice(0, MAX_MODULE_HISTORY - 1)];
+    calendarPastRef.current = nextPast;
+    calendarFutureRef.current = nextFuture;
+    setCalendarPast(nextPast);
+    setCalendarFuture(nextFuture);
+
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    setIsModuleUndoRedoBusy(true);
+    try {
+      setAcademicCalendarsByYear(prev => ({
+        ...prev,
+        [entry.yearKey]: entry.beforeCal,
+      }));
+      saveStoredAcademicCalendar(entry.beforeCal);
+      await saveAcademicCalendarToCloud({
+        calendar: entry.beforeCal,
+        actorUid: firebaseUser.uid,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+        summary: `Academic Calendar Undo: ${entry.label}`,
+      }).catch(err => console.error('Calendar undo cloud sync failed:', err));
+
+      if (entry.beforePlans || entry.createdPlanIds?.length) {
+        await applyAnnualPlanSnapshot(
+          entry.beforePlans || [],
+          entry.createdPlanIds || [],
+          `Calendar Import Undo (Linked Plans): ${entry.label}`
+        );
+      }
+
+      showNotice(`ক্যালেন্ডার পূর্বের অবস্থায় ফিরে গেছে (Undo): ${entry.label}`);
+    } finally {
+      setIsModuleUndoRedoBusy(false);
+    }
+  }, [canEdit, email, firebaseUser, isSuperAdmin, displayName, isModuleUndoRedoBusy, applyAnnualPlanSnapshot, showNotice]);
+
+  const handleRedoCalendar = useCallback(async () => {
+    if (!canEdit || !email || !firebaseUser || isModuleUndoRedoBusy) return;
+    const prevFuture = calendarFutureRef.current;
+    if (prevFuture.length === 0) return;
+
+    const [entry, ...restFuture] = prevFuture;
+    const nextPast = [...calendarPastRef.current.slice(-(MAX_MODULE_HISTORY - 1)), entry];
+    calendarPastRef.current = nextPast;
+    calendarFutureRef.current = restFuture;
+    setCalendarPast(nextPast);
+    setCalendarFuture(restFuture);
+
+    const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
+    setIsModuleUndoRedoBusy(true);
+    try {
+      setAcademicCalendarsByYear(prev => ({
+        ...prev,
+        [entry.yearKey]: entry.afterCal,
+      }));
+      saveStoredAcademicCalendar(entry.afterCal);
+      await saveAcademicCalendarToCloud({
+        calendar: entry.afterCal,
+        actorUid: firebaseUser.uid,
+        actorEmail: email,
+        actorName: displayName,
+        actorRole,
+        summary: `Academic Calendar Redo: ${entry.label}`,
+      }).catch(err => console.error('Calendar redo cloud sync failed:', err));
+
+      if (entry.afterPlans?.length) {
+        await applyAnnualPlanSnapshot(
+          entry.afterPlans,
+          [],
+          `Calendar Import Redo (Linked Plans): ${entry.label}`
+        );
+      }
+
+      showNotice(`ক্যালেন্ডার পরিবর্তন পুনরায় প্রয়োগ হয়েছে (Redo): ${entry.label}`);
+    } finally {
+      setIsModuleUndoRedoBusy(false);
+    }
+  }, [canEdit, email, firebaseUser, isSuperAdmin, displayName, isModuleUndoRedoBusy, applyAnnualPlanSnapshot, showNotice]);
+
+  // Context-aware Undo/Redo dispatcher for Navbar buttons, Toast button & Ctrl+Z / Ctrl+Y shortcuts
+  const resolveActiveUndoRedo = useCallback(() => {
+    if (activeTab === 'academic-calendar') {
+      return {
+        canUndo: canEdit && calendarPast.length > 0,
+        canRedo: canEdit && calendarFuture.length > 0,
+        onUndo: () => void handleUndoCalendar(),
+        onRedo: () => void handleRedoCalendar(),
+      };
+    }
+    if (activeTab === 'annual-plan') {
+      const topAnnualAt = annualPlanPast[annualPlanPast.length - 1]?.at ?? 0;
+      const topLessonAt = lessonPlanPast[lessonPlanPast.length - 1]?.at ?? 0;
+      const topAnnualRedoAt = annualPlanFuture[0]?.at ?? 0;
+      const topLessonRedoAt = lessonPlanFuture[0]?.at ?? 0;
+      const undoLesson = topLessonAt > topAnnualAt;
+      const redoLesson = topLessonRedoAt > topAnnualRedoAt;
+      return {
+        canUndo: canEdit && (annualPlanPast.length > 0 || lessonPlanPast.length > 0),
+        canRedo: canEdit && (annualPlanFuture.length > 0 || lessonPlanFuture.length > 0),
+        onUndo: () => void (undoLesson ? handleUndoLessonPlan() : handleUndoAnnualPlan()),
+        onRedo: () => void (redoLesson ? handleRedoLessonPlan() : handleRedoAnnualPlan()),
+      };
+    }
+    return {
+      canUndo: canEdit && past.length > 0,
+      canRedo: canEdit && future.length > 0,
+      onUndo: handleUndo,
+      onRedo: handleRedo,
+    };
+  }, [
+    activeTab,
+    canEdit,
+    calendarPast,
+    calendarFuture,
+    annualPlanPast,
+    annualPlanFuture,
+    lessonPlanPast,
+    lessonPlanFuture,
+    past.length,
+    future.length,
+    handleUndoCalendar,
+    handleRedoCalendar,
+    handleUndoAnnualPlan,
+    handleRedoAnnualPlan,
+    handleUndoLessonPlan,
+    handleRedoLessonPlan,
+    handleUndo,
+    handleRedo,
+  ]);
+
+  const activeUndoRedo = resolveActiveUndoRedo();
+
   // Global keyboard shortcuts: Ctrl+Z (Undo) / Ctrl+Shift+Z or Ctrl+Y (Redo)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -969,16 +1417,16 @@ export default function App() {
         const key = e.key.toLowerCase();
         if (key === 'z' && !e.shiftKey) {
           e.preventDefault();
-          handleUndo();
+          activeUndoRedo.onUndo();
         } else if ((key === 'z' && e.shiftKey) || key === 'y') {
           e.preventDefault();
-          handleRedo();
+          activeUndoRedo.onRedo();
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [activeUndoRedo]);
 
   // Compute live conflicts across the entire school timetable
   const activeTeachingPeriodIndices = useMemo(() => {
@@ -2103,6 +2551,7 @@ export default function App() {
       showNotice('অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin বার্ষিক সিলেবাস পরিবর্তন করতে পারবেন।');
       return;
     }
+    const existingBefore = annualPlans.find(p => p.id === plan.id);
     upsertLocalAnnualPlan(plan);
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
     try {
@@ -2114,6 +2563,12 @@ export default function App() {
         actorRole,
         summary,
       });
+      pushAnnualPlanHistory(
+        summary.slice(0, 60),
+        existingBefore ? [existingBefore] : [],
+        [plan],
+        existingBefore ? [] : [plan.id]
+      );
       showNotice('বার্ষিক পরিকল্পনা ক্লাউডে সংরক্ষিত হয়েছে।');
     } catch (err) {
       console.error('Failed to save annual plan:', err);
@@ -2131,6 +2586,7 @@ export default function App() {
       showNotice('অনুমতি নেই: ফাইল আপলোড করতে Admin লগইন প্রয়োজন।');
       return;
     }
+    const existingBefore = annualPlans.find(p => p.id === params.plan.id);
     const updatedPlan: AnnualSubjectPlan = {
       ...params.plan,
       fileRefs: [params.fileMeta, ...(params.plan.fileRefs || []).filter(r => r.id !== params.fileMeta.id)],
@@ -2150,6 +2606,12 @@ export default function App() {
       summary: params.summary,
     });
     upsertLocalAnnualPlan(updatedPlan);
+    pushAnnualPlanHistory(
+      `"${params.fileMeta.fileName}" upload`,
+      existingBefore ? [existingBefore] : [],
+      [updatedPlan],
+      existingBefore ? [] : [updatedPlan.id]
+    );
     showNotice(`লেসন প্ল্যান "${params.fileMeta.fileName}" আপলোড সম্পন্ন হয়েছে।`);
   };
 
@@ -2197,6 +2659,12 @@ export default function App() {
         summary,
       });
       upsertLocalAnnualPlan(updatedPlan);
+      pushAnnualPlanHistory(
+        `"${fileMeta.fileName}" delete`,
+        [plan],
+        [updatedPlan],
+        []
+      );
       showNotice(`"${fileMeta.fileName}" মুছে ফেলা হয়েছে।`);
     } catch (err) {
       console.error('Failed to delete lesson plan file:', err);
@@ -2222,6 +2690,13 @@ export default function App() {
       showNotice('অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin লেসন প্ল্যান পরিবর্তন করতে পারবেন।');
       return;
     }
+    const beforeList = [...lessonPlans];
+    const afterList = (() => {
+      const idx = beforeList.findIndex(p => p.id === plan.id);
+      return idx >= 0
+        ? beforeList.map((p, i) => (i === idx ? plan : p))
+        : [...beforeList, plan];
+    })();
     upsertLocalLessonPlan(plan);
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
     try {
@@ -2233,6 +2708,11 @@ export default function App() {
         actorRole,
         summary,
       });
+      pushLessonPlanHistory(
+        isNew ? `Add "${plan.chapterTitle}"` : `Edit "${plan.chapterTitle}"`,
+        beforeList,
+        afterList
+      );
       showNotice(isNew ? 'নতুন লেসন প্ল্যান যুক্ত হয়েছে।' : 'লেসন প্ল্যান আপডেট হয়েছে।');
     } catch (err) {
       console.error('Failed to save lesson plan:', err);
@@ -2249,14 +2729,17 @@ export default function App() {
       showNotice('অনুমতি নেই: স্ট্যাটাস পরিবর্তনের জন্য Admin লগইন প্রয়োজন।');
       return;
     }
+    const beforeList = [...lessonPlans];
     const prevStatus = plan.status;
-    upsertLocalLessonPlan({
+    const updatedItem: LessonPlanEntry = {
       ...plan,
       status: nextStatus,
       updatedAt: new Date().toISOString(),
       updatedByUid: firebaseUser.uid,
       updatedByName: displayName,
-    });
+    };
+    const afterList = beforeList.map(p => (p.id === plan.id ? updatedItem : p));
+    upsertLocalLessonPlan(updatedItem);
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
     try {
       await updateLessonPlanStatusInCloud({
@@ -2268,6 +2751,7 @@ export default function App() {
         actorRole,
         summary: `Lesson Plan (${plan.className} · ${plan.subject}): "${plan.chapterTitle}" → ${nextStatus}`,
       });
+      pushLessonPlanHistory(`Status → ${nextStatus}`, beforeList, afterList);
       showNotice(`স্ট্যাটাস "${nextStatus}" হিসেবে আপডেট হয়েছে।`);
     } catch (err) {
       upsertLocalLessonPlan({ ...plan, status: prevStatus });
@@ -2281,11 +2765,10 @@ export default function App() {
       showNotice('অনুমতি নেই: লেসন প্ল্যান মুছতে Admin লগইন প্রয়োজন।');
       return;
     }
-    setLessonPlans(prev => {
-      const next = prev.filter(p => p.id !== plan.id);
-      saveStoredLessonPlans(next);
-      return next;
-    });
+    const beforeList = [...lessonPlans];
+    const afterList = beforeList.filter(p => p.id !== plan.id);
+    setLessonPlans(afterList);
+    saveStoredLessonPlans(afterList);
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
     try {
       await deleteLessonPlanFromCloud({
@@ -2295,6 +2778,7 @@ export default function App() {
         actorRole,
         summary: `Lesson Plan Delete (${plan.className} · ${plan.subject}): ${plan.chapterTitle}`,
       });
+      pushLessonPlanHistory(`Delete "${plan.chapterTitle}"`, beforeList, afterList);
       showNotice(`"${plan.chapterTitle}" মুছে ফেলা হয়েছে।`);
     } catch (err) {
       upsertLocalLessonPlan(plan);
@@ -2308,14 +2792,13 @@ export default function App() {
       showNotice('অনুমতি নেই: বাল্ক ইমপোর্ট করতে Admin লগইন প্রয়োজন।');
       return;
     }
-    setLessonPlans(prev => {
-      const byId = new Map<string, LessonPlanEntry>();
-      prev.forEach(p => byId.set(p.id, p));
-      plans.forEach(p => byId.set(p.id, p));
-      const next = Array.from(byId.values());
-      saveStoredLessonPlans(next);
-      return next;
-    });
+    const beforeList = [...lessonPlans];
+    const byId = new Map<string, LessonPlanEntry>();
+    beforeList.forEach(p => byId.set(p.id, p));
+    plans.forEach(p => byId.set(p.id, p));
+    const afterList = Array.from(byId.values());
+    setLessonPlans(afterList);
+    saveStoredLessonPlans(afterList);
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
     try {
       await bulkImportLessonPlansToCloud({
@@ -2325,6 +2808,7 @@ export default function App() {
         actorName: displayName,
         actorRole,
       });
+      pushLessonPlanHistory(`Bulk Import (${plans.length} rows)`, beforeList, afterList);
       showNotice(`${plans.length}টি লেসন প্ল্যান এন্ট্রি সফলভাবে আপলোড হয়েছে।`);
     } catch (err) {
       console.error('Failed to bulk import lesson plans:', err);
@@ -2364,6 +2848,7 @@ export default function App() {
         actorRole,
         summary,
       });
+      pushCalendarHistory(yearKey, summary.slice(0, 65), prevCalendar, normalizedCalendar);
     } catch (err) {
       setAcademicCalendarsByYear(prev => ({
         ...prev,
@@ -2432,7 +2917,8 @@ export default function App() {
   };
 
   const handleApplyYearlyCountsToAllSubjects = async (
-    calendarOverride?: AcademicCalendarDoc
+    calendarOverride?: AcademicCalendarDoc,
+    linkToLatestCalendarUndo = false
   ): Promise<number> => {
     if (!canEdit || !email || !firebaseUser) {
       showNotice('অনুমতি নেই: সকল বিষয়ে বার্ষিক ক্লাস সংখ্যা সিঙ্ক করতে Admin লগইন প্রয়োজন।');
@@ -2454,6 +2940,8 @@ export default function App() {
       }
     });
 
+    const beforeChangedPlans: AnnualSubjectPlan[] = [];
+    const createdPlanIds: string[] = [];
     const updatedPlans: AnnualSubjectPlan[] = [];
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
 
@@ -2505,6 +2993,7 @@ export default function App() {
             syncPlannedTotal: true,
           });
           if (synced.changed || existing.totalClassesPlanned !== targetTotal) {
+            beforeChangedPlans.push(existing);
             const nextPlan: AnnualSubjectPlan = {
               ...synced.updatedPlan,
               totalClassesPlanned: targetTotal,
@@ -2516,8 +3005,10 @@ export default function App() {
             updatedPlans.push(nextPlan);
           }
         } else {
+          const createdId = buildAnnualPlanId(activeYear, cls.id, subId);
+          createdPlanIds.push(createdId);
           updatedPlans.push({
-            id: buildAnnualPlanId(activeYear, cls.id, subId),
+            id: createdId,
             academicYear: activeYear,
             classId: cls.id,
             subjectId: subId,
@@ -2562,6 +3053,26 @@ export default function App() {
         })
       )
     );
+
+    if (linkToLatestCalendarUndo && calendarPastRef.current.length > 0) {
+      const updatedPast = [...calendarPastRef.current];
+      const topIdx = updatedPast.length - 1;
+      updatedPast[topIdx] = {
+        ...updatedPast[topIdx],
+        beforePlans: beforeChangedPlans,
+        afterPlans: updatedPlans,
+        createdPlanIds,
+      };
+      calendarPastRef.current = updatedPast;
+      setCalendarPast(updatedPast);
+    } else {
+      pushAnnualPlanHistory(
+        `Calendar sync (${updatedPlans.length} plans)`,
+        beforeChangedPlans,
+        updatedPlans,
+        createdPlanIds
+      );
+    }
 
     showNotice(`${updatedPlans.length}টি বিষয়ের বাৎসরিক মোট ক্লাস সংখ্যা ক্যালেন্ডার ও রুটিন অনুযায়ী সেট হয়েছে।`);
     return updatedPlans.length;
@@ -2794,10 +3305,10 @@ export default function App() {
         academicYear={selectedCalendarYear}
         themeMood={themeMood}
         onChangeThemeMood={setThemeMood}
-        canUndo={canEdit && past.length > 0}
-        canRedo={canEdit && future.length > 0}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
+        canUndo={activeUndoRedo.canUndo}
+        canRedo={activeUndoRedo.canRedo}
+        onUndo={activeUndoRedo.onUndo}
+        onRedo={activeUndoRedo.onRedo}
         onOpenAutoGenerate={() => canEdit && setIsAutoGenerateOpen(true)}
         onOpenExport={() => setIsExportOpen(true)}
         onOpenSettings={() => canEdit && setIsSettingsOpen(true)}
@@ -3178,6 +3689,28 @@ export default function App() {
                   proxyLogs={proxyLogs}
                   selectedCalendarYear={selectedCalendarYear}
                   onSelectCalendarYear={handleSelectCalendarYear}
+                  undoRedo={{
+                    canUndo: canEdit && annualPlanPast.length > 0,
+                    canRedo: canEdit && annualPlanFuture.length > 0,
+                    undoCount: annualPlanPast.length,
+                    redoCount: annualPlanFuture.length,
+                    undoLabel: annualPlanPast[annualPlanPast.length - 1]?.label,
+                    redoLabel: annualPlanFuture[0]?.label,
+                    isBusy: isModuleUndoRedoBusy,
+                    onUndo: () => void handleUndoAnnualPlan(),
+                    onRedo: () => void handleRedoAnnualPlan(),
+                  }}
+                  syllabusUndoRedo={{
+                    canUndo: canEdit && lessonPlanPast.length > 0,
+                    canRedo: canEdit && lessonPlanFuture.length > 0,
+                    undoCount: lessonPlanPast.length,
+                    redoCount: lessonPlanFuture.length,
+                    undoLabel: lessonPlanPast[lessonPlanPast.length - 1]?.label,
+                    redoLabel: lessonPlanFuture[0]?.label,
+                    isBusy: isModuleUndoRedoBusy,
+                    onUndo: () => void handleUndoLessonPlan(),
+                    onRedo: () => void handleRedoLessonPlan(),
+                  }}
                 />
               )}
 
@@ -3204,6 +3737,17 @@ export default function App() {
                   onUpdateWhatsAppTemplates={canEdit ? handleUpdateWhatsAppTemplates : undefined}
                   selectedCalendarYear={selectedCalendarYear}
                   onSelectCalendarYear={handleSelectCalendarYear}
+                  undoRedo={{
+                    canUndo: canEdit && calendarPast.length > 0,
+                    canRedo: canEdit && calendarFuture.length > 0,
+                    undoCount: calendarPast.length,
+                    redoCount: calendarFuture.length,
+                    undoLabel: calendarPast[calendarPast.length - 1]?.label,
+                    redoLabel: calendarFuture[0]?.label,
+                    isBusy: isModuleUndoRedoBusy,
+                    onUndo: () => void handleUndoCalendar(),
+                    onRedo: () => void handleRedoCalendar(),
+                  }}
                 />
               )}
 
@@ -3394,11 +3938,11 @@ export default function App() {
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="font-medium">{actionNotice}</span>
-          {past.length > 0 && (
+          {activeUndoRedo.canUndo && (
             <button
               type="button"
-              onClick={handleUndo}
-              className="ml-1 px-2 py-1 rounded-md bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-amber-300 font-semibold flex items-center gap-1"
+              onClick={activeUndoRedo.onUndo}
+              className="ml-1 px-2 py-1 rounded-md bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-amber-300 font-semibold flex items-center gap-1 cursor-pointer"
             >
               <Undo2 className="w-3 h-3" />
               <span>Undo</span>

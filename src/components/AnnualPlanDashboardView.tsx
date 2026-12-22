@@ -85,6 +85,7 @@ import {
 import { getFreshIdToken } from '../services/rbacService';
 import { AnnualLessonPlanModule } from './AnnualLessonPlanModule';
 import { TeacherAbsenceHeatmap } from './TeacherAbsenceHeatmap';
+import { UndoRedoControls } from './UndoRedoControls';
 
 interface AnnualPlanDashboardViewProps {
   classes: SchoolClass[];
@@ -123,6 +124,28 @@ interface AnnualPlanDashboardViewProps {
   proxyLogs?: ProxyLogEntry[];
   selectedCalendarYear?: SupportedCalendarYear;
   onSelectCalendarYear?: (year: SupportedCalendarYear) => void;
+  undoRedo?: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoCount: number;
+    redoCount: number;
+    undoLabel?: string;
+    redoLabel?: string;
+    isBusy?: boolean;
+    onUndo: () => void;
+    onRedo: () => void;
+  };
+  syllabusUndoRedo?: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoCount: number;
+    redoCount: number;
+    undoLabel?: string;
+    redoLabel?: string;
+    isBusy?: boolean;
+    onUndo: () => void;
+    onRedo: () => void;
+  };
 }
 
 interface PendingUploadImportState {
@@ -175,6 +198,8 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   proxyLogs = [],
   selectedCalendarYear,
   onSelectCalendarYear,
+  undoRedo,
+  syllabusUndoRedo,
 }) => {
   const { isMobileView } = useViewMode();
   const { t } = useLanguage();
@@ -1334,27 +1359,46 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
             </button>
           </div>
 
-          {onSelectCalendarYear && (
-            <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex items-center gap-1.5">
-              <span className="text-[11px] font-bold text-stone-500 dark:text-slate-400 px-2 whitespace-nowrap">
-                ক্যালেন্ডার সেশন:
-              </span>
-              {SUPPORTED_CALENDAR_YEARS.map(yearOpt => (
-                <button
-                  key={yearOpt}
-                  type="button"
-                  onClick={() => onSelectCalendarYear(yearOpt)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                    academicYear === yearOpt
-                      ? 'bg-[#145343] dark:bg-emerald-600 text-white'
-                      : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
-                  }`}
-                >
-                  {yearOpt} Calendar
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {!readOnly && (() => {
+              const activeUR = viewMode === 'syllabus' ? syllabusUndoRedo : undoRedo;
+              if (!activeUR) return null;
+              return (
+                <UndoRedoControls
+                  canUndo={activeUR.canUndo}
+                  canRedo={activeUR.canRedo}
+                  undoCount={activeUR.undoCount}
+                  redoCount={activeUR.redoCount}
+                  undoTitle={activeUR.undoLabel}
+                  redoTitle={activeUR.redoLabel}
+                  isBusy={activeUR.isBusy}
+                  onUndo={activeUR.onUndo}
+                  onRedo={activeUR.onRedo}
+                />
+              );
+            })()}
+            {onSelectCalendarYear && (
+              <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-stone-500 dark:text-slate-400 px-2 whitespace-nowrap">
+                  ক্যালেন্ডার সেশন:
+                </span>
+                {SUPPORTED_CALENDAR_YEARS.map(yearOpt => (
+                  <button
+                    key={yearOpt}
+                    type="button"
+                    onClick={() => onSelectCalendarYear(yearOpt)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      academicYear === yearOpt
+                        ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                        : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    {yearOpt} Calendar
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {viewMode === 'syllabus' ? (

@@ -73,6 +73,7 @@ import { getFreshIdToken } from '../services/rbacService';
 import { WhatsAppNoticeModal } from './WhatsAppNoticeModal';
 import { MonthlyClassChartView } from './MonthlyClassChartView';
 import { TermClassChartView } from './TermClassChartView';
+import { UndoRedoControls } from './UndoRedoControls';
 
 interface AcademicCalendarViewProps {
   calendar: AcademicCalendarDoc;
@@ -94,11 +95,25 @@ interface AcademicCalendarViewProps {
     offDates: string[],
     calendarOverrides?: Record<string, AcademicCalendarDayOverride>
   ) => Promise<number>;
-  onApplyYearlyCountsToAnnualPlans?: (calendarOverride?: AcademicCalendarDoc) => Promise<number>;
+  onApplyYearlyCountsToAnnualPlans?: (
+    calendarOverride?: AcademicCalendarDoc,
+    linkToLatestCalendarUndo?: boolean
+  ) => Promise<number>;
   onOpenAnnualPlan?: () => void;
   onUpdateWhatsAppTemplates?: (cleanedTemplates: WhatsAppMessageTemplates) => void;
   selectedCalendarYear?: SupportedCalendarYear;
   onSelectCalendarYear?: (year: SupportedCalendarYear) => void;
+  undoRedo?: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoCount: number;
+    redoCount: number;
+    undoLabel?: string;
+    redoLabel?: string;
+    isBusy?: boolean;
+    onUndo: () => void;
+    onRedo: () => void;
+  };
 }
 
 const TRACK_LIGHT_CLASSES: Record<CalendarTrackColor, string> = {
@@ -156,6 +171,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   onUpdateWhatsAppTemplates,
   selectedCalendarYear,
   onSelectCalendarYear,
+  undoRedo,
 }) => {
   const { isMobileView } = useViewMode();
   const { t } = useLanguage();
@@ -708,7 +724,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       let syncedPlansCount = 0;
       if (shouldSyncPlans) {
         if (onApplyYearlyCountsToAnnualPlans) {
-          syncedPlansCount = await onApplyYearlyCountsToAnnualPlans(nextDoc);
+          syncedPlansCount = await onApplyYearlyCountsToAnnualPlans(nextDoc, true);
         } else if (onSyncAnnualPlansWithOffDays) {
           syncedPlansCount = await onSyncAnnualPlansWithOffDays(nextOffDates, nextOverrides);
         }
@@ -1026,6 +1042,19 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            {!readOnly && undoRedo && (
+              <UndoRedoControls
+                canUndo={undoRedo.canUndo}
+                canRedo={undoRedo.canRedo}
+                undoCount={undoRedo.undoCount}
+                redoCount={undoRedo.redoCount}
+                undoTitle={undoRedo.undoLabel}
+                redoTitle={undoRedo.redoLabel}
+                isBusy={undoRedo.isBusy || isSaving}
+                onUndo={undoRedo.onUndo}
+                onRedo={undoRedo.onRedo}
+              />
+            )}
             {!readOnly && (
               <>
                 <input
