@@ -339,7 +339,7 @@ export const TeacherQuickRoutineModal: React.FC<TeacherQuickRoutineModalProps> =
                         {teacher.phone?.trim() && (
                           <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#141a20] px-3 py-2 rounded-lg border border-stone-200/80 dark:border-slate-800">
                             <a
-                              href={`tel:${teacher.phone.trim()}`}
+                              href={`tel:${teacher.phone.trim().replace(/[^0-9+()\- ]/g, '')}`}
                               className="flex items-center gap-2 text-xs font-mono font-semibold text-stone-900 dark:text-white hover:text-[#145343] dark:hover:text-emerald-400 truncate"
                             >
                               <Phone className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400 shrink-0" />
@@ -365,7 +365,11 @@ export const TeacherQuickRoutineModal: React.FC<TeacherQuickRoutineModalProps> =
                         {teacher.email?.trim() && (
                           <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#141a20] px-3 py-2 rounded-lg border border-stone-200/80 dark:border-slate-800">
                             <a
-                              href={`mailto:${teacher.email.trim()}`}
+                              href={
+                                /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(teacher.email.trim())
+                                  ? `mailto:${encodeURIComponent(teacher.email.trim()).replace(/%40/g, '@')}`
+                                  : undefined
+                              }
                               className="flex items-center gap-2 text-xs font-medium text-stone-900 dark:text-white hover:text-[#145343] dark:hover:text-emerald-400 truncate"
                             >
                               <Mail className="w-3.5 h-3.5 text-[#145343] dark:text-emerald-400 shrink-0" />

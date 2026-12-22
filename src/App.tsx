@@ -719,7 +719,7 @@ export default function App() {
       actorEmail: email,
       actorName: displayName,
       actorRole,
-      summary: 'অফিসিয়াল PDF অনুযায়ী ২০২৭ একাডেমিক ক্যালেন্ডার আপডেট',
+      summary: 'ছবি অনুযায়ী ২০২৭ একাডেমিক ক্যালেন্ডার (সকল মাস ও পরীক্ষার সময়সূচি) আপডেট',
     })
       .then(() => {
         setNeedsLegacy2027CloudSync(false);

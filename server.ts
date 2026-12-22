@@ -45,20 +45,21 @@ function emailToDocId(email: string): string {
 
 let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
 
-async function getGooglePublicCerts(): Promise<Record<string, string>> {
+async function getGooglePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
   const now = Date.now();
-  if (cachedCerts && now < cachedCerts.expiresAt) {
+  if (!forceRefresh && cachedCerts && now < cachedCerts.expiresAt) {
     return cachedCerts.certs;
   }
   const resp = await fetch(
-    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+    { signal: AbortSignal.timeout(8000) }
   );
   if (!resp.ok) {
     throw new Error('Failed to fetch Firebase public signing certificates');
   }
   const cacheControl = resp.headers.get('cache-control') || '';
   const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
-  const maxAgeMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  const maxAgeMs = maxAgeMatch ? Math.min(Number(maxAgeMatch[1]) * 1000, 6 * 3600 * 1000) : 3600 * 1000;
   const certs = (await resp.json()) as Record<string, string>;
   cachedCerts = { certs, expiresAt: now + maxAgeMs };
   return certs;
@@ -86,8 +87,12 @@ async function verifyFirebaseIdToken(token: string) {
     throw new Error('Invalid token algorithm or key id');
   }
 
-  const certs = await getGooglePublicCerts();
-  const cert = certs[header.kid];
+  let certs = await getGooglePublicCerts();
+  let cert = certs[header.kid];
+  if (!cert) {
+    certs = await getGooglePublicCerts(true);
+    cert = certs[header.kid];
+  }
   if (!cert) {
     throw new Error('Unknown signing key id');
   }
@@ -110,10 +115,13 @@ async function verifyFirebaseIdToken(token: string) {
   if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
     throw new Error('Token expired');
   }
+  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+    throw new Error('Invalid token issued-at timestamp');
+  }
   if (!payload.sub || typeof payload.sub !== 'string') {
     throw new Error('Missing token subject');
   }
-  if (!payload.email || payload.email_verified !== true) {
+  if (typeof payload.email !== 'string' || !payload.email.includes('@') || payload.email_verified !== true) {
     throw new Error('Verified email required');
   }
 
@@ -220,6 +228,60 @@ const ALLOWED_PARSE_MIME_TYPES = new Set([
   'application/msword',
 ]);
 const MAX_PARSE_FILE_BYTES = 15 * 1024 * 1024; // 15 MB binary limit
+const MAX_PARSE_RAW_TEXT_CHARS = 200_000;
+
+interface RateBucket {
+  count: number;
+  resetAt: number;
+}
+
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, RateBucket>();
+  return (req: AuthenticatedReq, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets.entries()) {
+        if (v.resetAt <= now) buckets.delete(k);
+      }
+    }
+    const clientIp = (req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || 'unknown').trim();
+    const key = req.rbacUser?.uid ? `${req.rbacUser.uid}:${clientIp}` : clientIp;
+    const existing = buckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    if (existing.count >= maxRequests) {
+      res.setHeader('Retry-After', String(Math.ceil((existing.resetAt - now) / 1000)));
+      return res.status(429).json({
+        error: 'অতিরিক্ত অনুরোধ পাঠানো হয়েছে। অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।',
+      });
+    }
+    existing.count += 1;
+    return next();
+  };
+}
+
+const authStatusRateLimit = createRateLimiter(60, 60_000);
+const aiParseRateLimit = createRateLimiter(15, 60_000);
+const largeJsonParser = express.json({ limit: '22mb' });
+
+function verifySameOriginOnPost(req: Request, res: Response, next: NextFunction) {
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = (req.headers['x-forwarded-host']?.toString().split(',')[0] || req.headers.host || '').trim().toLowerCase();
+    if (expectedHost && originHost !== expectedHost) {
+      return res.status(403).json({
+        error: 'অননুমোদিত ক্রস-অরিজিন অনুরোধ ব্লক করা হয়েছে।',
+      });
+    }
+  } catch {
+    return res.status(403).json({ error: 'অকার্যকর Origin হেডার।' });
+  }
+  return next();
+}
 
 const app = express();
 const port = 3000;
@@ -229,15 +291,26 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   // Never set X-Frame-Options or frame-ancestors so AI Studio preview iframe works cleanly
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   next();
 });
 
-app.use(express.json({ limit: '22mb' }));
-app.use(express.urlencoded({ extended: true, limit: '22mb' }));
+// Tight default JSON limit globally; large 22mb limit is scoped strictly to authenticated file-parse routes
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (
+    req.path === '/api/parse-schedule-file' ||
+    req.path === '/api/parse-annual-plan-file' ||
+    req.path === '/api/parse-academic-calendar-file'
+  ) {
+    return next();
+  }
+  return express.json({ limit: '256kb' })(req, res, next);
+});
+app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
 // Server-side RBAC session verification endpoint
-app.get('/api/auth/status', async (req: Request, res: Response) => {
+app.get('/api/auth/status', authStatusRateLimit, async (req: Request, res: Response) => {
   try {
     const authHeader = req.headers.authorization || '';
     if (!authHeader.startsWith('Bearer ')) {
@@ -258,7 +331,7 @@ app.get('/api/auth/status', async (req: Request, res: Response) => {
 });
 
 // Protected API route to parse schedule files (Active Admin & Super Admin only)
-app.post('/api/parse-schedule-file', requireActiveAdmin, async (req: AuthenticatedReq, res: Response) => {
+app.post('/api/parse-schedule-file', verifySameOriginOnPost, requireActiveAdmin, aiParseRateLimit, largeJsonParser, async (req: AuthenticatedReq, res: Response) => {
   try {
     const { base64Data, mimeType, fileName } = req.body ?? {};
 
@@ -393,7 +466,7 @@ Identify the class name, section, day of week, period number, subject, and teach
 });
 
 // Protected API route to parse class/lesson-numbered annual plan files (Word / PDF / Text / Image)
-app.post('/api/parse-annual-plan-file', requireActiveAdmin, async (req: AuthenticatedReq, res: Response) => {
+app.post('/api/parse-annual-plan-file', verifySameOriginOnPost, requireActiveAdmin, aiParseRateLimit, largeJsonParser, async (req: AuthenticatedReq, res: Response) => {
   try {
     const { base64Data, rawText, mimeType, fileName, className, subjectName } = req.body ?? {};
 
@@ -402,6 +475,9 @@ app.post('/api/parse-annual-plan-file', requireActiveAdmin, async (req: Authenti
 
     if (!hasBase64 && !hasRawText) {
       return res.status(400).json({ error: 'ফাইলের কোনো ডেটা বা টেক্সট পাওয়া যায়নি।' });
+    }
+    if (hasRawText && rawText.length > MAX_PARSE_RAW_TEXT_CHARS) {
+      return res.status(413).json({ error: 'টেক্সট ডেটা নির্ধারিত সীমার চেয়ে বড়।' });
     }
 
     const safeFileName =
@@ -530,7 +606,7 @@ Return STRICT JSON matching this exact shape with no markdown fences:
 });
 
 // Protected API route to parse Academic Calendar files (PDF / Word / Text / Image)
-app.post('/api/parse-academic-calendar-file', requireActiveAdmin, async (req: AuthenticatedReq, res: Response) => {
+app.post('/api/parse-academic-calendar-file', verifySameOriginOnPost, requireActiveAdmin, aiParseRateLimit, largeJsonParser, async (req: AuthenticatedReq, res: Response) => {
   try {
     const { base64Data, rawText, mimeType, fileName, academicYear } = req.body ?? {};
 
@@ -539,6 +615,9 @@ app.post('/api/parse-academic-calendar-file', requireActiveAdmin, async (req: Au
 
     if (!hasBase64 && !hasRawText) {
       return res.status(400).json({ error: 'ক্যালেন্ডার ফাইলের কোনো ডেটা বা টেক্সট পাওয়া যায়নি।' });
+    }
+    if (hasRawText && rawText.length > MAX_PARSE_RAW_TEXT_CHARS) {
+      return res.status(413).json({ error: 'ক্যালেন্ডারের টেক্সট ডেটা নির্ধারিত সীমার চেয়ে বড়।' });
     }
 
     const safeFileName =

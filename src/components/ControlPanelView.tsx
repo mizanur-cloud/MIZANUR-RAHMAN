@@ -14,9 +14,13 @@ import {
   Mail,
   User,
   Briefcase,
+  ShieldCheck,
+  ExternalLink,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { AdminAccount, AdminStatus, AuditLogEntry } from '../types';
-import { SUPER_ADMIN_EMAIL } from '../services/firebase';
+import { FIREBASE_PROJECT_ID, SUPER_ADMIN_EMAIL } from '../services/firebase';
 import {
   addAdminAccount,
   removeAdminAccount,
@@ -38,7 +42,8 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
   actorName,
   onNotice,
 }) => {
-  const [subTab, setSubTab] = useState<'admins' | 'logs'>('admins');
+  const [subTab, setSubTab] = useState<'admins' | 'logs' | 'security'>('admins');
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   // Add Admin form state
   const [newName, setNewName] = useState('');
@@ -240,6 +245,18 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
               <Activity className="w-3.5 h-3.5" />
               <span>Audit Log ({auditLogs.length})</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('security')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                subTab === 'security'
+                  ? 'bg-white dark:bg-slate-900 text-[#145343] dark:text-emerald-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>নিরাপত্তা গাইড</span>
+            </button>
           </div>
         </div>
 
@@ -272,7 +289,129 @@ export const ControlPanelView: React.FC<ControlPanelViewProps> = ({
         </div>
       </div>
 
-      {subTab === 'admins' ? (
+      {subTab === 'security' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Active Protections */}
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                সক্রিয় নিরাপত্তা সুরক্ষাসমূহ
+              </h2>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              {[
+                {
+                  title: 'সাধারণ ইউজার Read-Only মোড',
+                  desc: 'যেকোনো ভিজিটর শুধু প্রকাশিত রুটিন, ক্যালেন্ডার ও সিলেবাস দেখতে পারবে; ডাটাবেসে কোনো পরিবর্তন বা ডিলিট করতে পারবে না।',
+                },
+                {
+                  title: 'শিক্ষকদের ব্যক্তিগত নম্বর ও ইমেইল লুকানো',
+                  desc: 'ফোন নম্বর ও ইমেইল শুধু অনুমোদিত Admin/Super Admin লগইন করলেই দেখা যায়; ব্রাউজার ক্যাশ ও পাবলিক রুটিন থেকে তা আলাদা রাখা আছে।',
+                },
+                {
+                  title: 'সেলফ-রেজিস্ট্রেশনে কোনো ক্ষমতা নেই',
+                  desc: 'কেউ নিজে থেকে অ্যাকাউন্ট খুললেও সে সাধারণ ভিউয়ার থাকবে; এই প্যানেল থেকে আপনি যুক্ত না করলে কোনো এডিট অ্যাক্সেস পাবে না।',
+                },
+                {
+                  title: 'সার্ভার-সাইড API কী ও রেট লিমিট',
+                  desc: 'AI কী কখনো ব্রাউজার বা GitHub কোডে থাকে না; সকল ফাইল আপলোড API-তে লগইন যাচাই, ক্রস-অরিজিন ব্লক এবং রেট লিমিট সক্রিয়।',
+                },
+                {
+                  title: 'Vercel সিকিউরিটি হেডার ও HTTPS',
+                  desc: 'ক্লিকজ্যাকিং প্রতিরোধ, MIME সুরক্ষা, CSP এবং নিরাপদ পপ-আপ লগইন হেডার কনফিগার করা আছে।',
+                },
+              ].map(item => (
+                <div
+                  key={item.title}
+                  className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/60 flex items-start gap-2.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">{item.title}</div>
+                    <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Maintenance Checklist */}
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                আপনার করণীয় চেকলিস্ট (GitHub + Vercel)
+              </h2>
+            </div>
+
+            {typeof window !== 'undefined' && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  বর্তমান ডোমেইন (Firebase Authorized Domains-এ যুক্ত রাখুন):
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <code className="text-[11px] font-mono text-slate-800 dark:text-slate-200 truncate">
+                    {window.location.hostname}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.hostname).then(() => {
+                        setCopiedDomain(true);
+                        setTimeout(() => setCopiedDomain(false), 2000);
+                      }).catch(() => {});
+                    }}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold"
+                  >
+                    {copiedDomain ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedDomain ? 'কপি হয়েছে' : 'কপি'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <ol className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300 list-decimal list-inside leading-relaxed">
+              <li>
+                <strong>Google অ্যাকাউন্টে 2-Step Verification চালু রাখুন</strong> — যেহেতু আপনার ইমেইলটি Super Admin, তাই 2FA চালু থাকলে কেউ আপনার অ্যাকাউন্টে ঢুকতে পারবে না।
+              </li>
+              <li>
+                <strong>GitHub রিপোজিটরি Private রাখুন</strong> — Settings → Danger Zone থেকে রিপো Private করুন এবং কখনোই <code className="font-mono text-[11px]">.env</code> বা API কী GitHub-এ আপলোড করবেন না।
+              </li>
+              <li>
+                <strong>Firebase Authorized Domains যাচাই করুন</strong> — শুধু আপনার আসল Vercel ডোমেইন ও প্রয়োজনীয় ঠিকানা অনুমোদিত তালিকায় রাখুন।
+              </li>
+              <li>
+                <strong>নিয়মিত Audit Log দেখুন</strong> — সন্দেহজনক কোনো পরিবর্তন দেখলে সাথে সাথে Admin Management থেকে সংশ্লিষ্ট এডমিনকে <strong>Pause</strong> বা <strong>Block</strong> করুন।
+              </li>
+              <li>
+                <strong>সতর্ক থাকুন:</strong> শুধু ওয়েবসাইটের লিংকে ভিজিট করে কেউ আপনার ফোন বা ব্যক্তিগত ফাইল হ্যাক করতে পারে না; তবুও কারও সাথে OTP বা Google পাসওয়ার্ড শেয়ার করবেন না।
+              </li>
+            </ol>
+
+            <div className="flex flex-wrap gap-2 pt-2">
+              <a
+                href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#145343] hover:bg-[#0f3f33] text-white text-xs font-semibold transition-colors"
+              >
+                <span>Firebase Auth Settings</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://myaccount.google.com/security"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors"
+              >
+                <span>Google 2FA Security</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : subTab === 'admins' ? (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           {/* Add New Admin Form */}
           <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-5 space-y-4 h-fit">

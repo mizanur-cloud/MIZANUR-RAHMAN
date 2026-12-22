@@ -711,18 +711,22 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
                   )}
 
                   <div className="flex items-center gap-1.5">
-                    {entry.resourceUrl && (
-                      <a
-                        href={entry.resourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Download / Open Worksheet"
-                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 text-xs font-semibold text-[#145343] dark:text-emerald-300 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/40 inline-flex items-center gap-1"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Worksheet</span>
-                      </a>
-                    )}
+                    {(() => {
+                      const check = entry.resourceUrl ? validateSafeResourceUrl(entry.resourceUrl) : null;
+                      if (!check || !check.ok || !check.url) return null;
+                      return (
+                        <a
+                          href={check.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Download / Open Worksheet"
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 text-xs font-semibold text-[#145343] dark:text-emerald-300 hover:bg-[#eef5f2] dark:hover:bg-emerald-950/40 inline-flex items-center gap-1"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Worksheet</span>
+                        </a>
+                      );
+                    })()}
 
                     {!readOnly && (
                       <>
@@ -872,21 +876,25 @@ export const AnnualLessonPlanModule: React.FC<AnnualLessonPlanModuleProps> = ({
                       </td>
 
                       <td className="py-3 px-3 text-center whitespace-nowrap no-print">
-                        {entry.resourceUrl ? (
-                          <a
-                            href={entry.resourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Download Worksheet / PDF"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#bfd5cc] dark:border-emerald-800 bg-[#eef5f2] dark:bg-emerald-950/50 text-[#145343] dark:text-emerald-300 text-[11px] font-semibold hover:bg-[#dfece6] transition-colors"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>Worksheet</span>
-                            <ExternalLink className="w-2.5 h-2.5 opacity-75" />
-                          </a>
-                        ) : (
-                          <span className="text-stone-300 dark:text-slate-600">—</span>
-                        )}
+                        {(() => {
+                          const check = entry.resourceUrl ? validateSafeResourceUrl(entry.resourceUrl) : null;
+                          if (!check || !check.ok || !check.url) {
+                            return <span className="text-stone-300 dark:text-slate-600">—</span>;
+                          }
+                          return (
+                            <a
+                              href={check.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Download Worksheet / PDF"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#bfd5cc] dark:border-emerald-800 bg-[#eef5f2] dark:bg-emerald-950/50 text-[#145343] dark:text-emerald-300 text-[11px] font-semibold hover:bg-[#dfece6] transition-colors"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Worksheet</span>
+                              <ExternalLink className="w-2.5 h-2.5 opacity-75" />
+                            </a>
+                          );
+                        })()}
                       </td>
 
                       {!readOnly && (

@@ -26,7 +26,7 @@ const STORAGE_KEYS = {
   POLICY_V2: 'school_routine_policy_v2_migrated',
   POLICY_V3: 'school_routine_policy_v3_migrated',
   POLICY_V4: 'school_routine_policy_v4_migrated',
-  CALENDAR_2027_V2: 'school_routine_calendar_2027_v2_migrated',
+  CALENDAR_2027_V3: 'school_routine_calendar_2027_v3_migrated',
 };
 
 export const SNAPSHOTS_STORAGE_KEY = 'school_routine_snapshots_v1';
@@ -388,7 +388,7 @@ export function resetToDefaults(): AppState {
     localStorage.setItem(STORAGE_KEYS.POLICY_V2, 'true');
     localStorage.setItem(STORAGE_KEYS.POLICY_V3, 'true');
     localStorage.setItem(STORAGE_KEYS.POLICY_V4, 'true');
-    localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V2, 'true');
+    localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V3, 'true');
   } catch (err) {
     console.error('Failed to clear localStorage:', err);
   }
@@ -569,7 +569,7 @@ export function loadStoredAcademicCalendar(
     }
     if (!raw) {
       if (yearKey === '2027') {
-        localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V2, 'true');
+        localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V3, 'true');
       }
       return createDefaultAcademicCalendar(yearKey);
     }
@@ -578,14 +578,14 @@ export function loadStoredAcademicCalendar(
       return createDefaultAcademicCalendar(yearKey);
     }
 
-    const hasMigrated2027V2 = localStorage.getItem(STORAGE_KEYS.CALENDAR_2027_V2) === 'true';
+    const hasMigrated2027V3 = localStorage.getItem(STORAGE_KEYS.CALENDAR_2027_V3) === 'true';
     if (
       yearKey === '2027' &&
-      (!hasMigrated2027V2 || isLegacyDraft2027Calendar(parsed.offDates, parsed.customOverrides))
+      (!hasMigrated2027V3 || isLegacyDraft2027Calendar(parsed.offDates, parsed.customOverrides))
     ) {
       const fresh2027 = createDefaultAcademicCalendar('2027');
       localStorage.setItem(yearStorageKey, JSON.stringify(fresh2027));
-      localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V2, 'true');
+      localStorage.setItem(STORAGE_KEYS.CALENDAR_2027_V3, 'true');
       return fresh2027;
     }
 

@@ -38,6 +38,7 @@ import {
   TimetableEntry,
 } from '../types';
 import { AppState } from './storage';
+import { validateSafeResourceUrl } from './lessonPlanService';
 import {
   auth,
   db,
@@ -1060,7 +1061,8 @@ function buildSanitizedLessonPlanDoc(
 ) {
   const cleanUid = (actorUid || auth.currentUser?.uid || 'admin').slice(0, 128);
   const cleanName = (actorName.trim() || 'Admin').slice(0, 100);
-  const cleanUrl = (plan.resourceUrl || '').trim().slice(0, 500);
+  const urlCheck = validateSafeResourceUrl(plan.resourceUrl);
+  const cleanUrl = urlCheck.ok && urlCheck.url ? urlCheck.url.slice(0, 500) : '';
 
   return stripUndefined({
     id: plan.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 160),

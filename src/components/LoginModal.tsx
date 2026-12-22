@@ -436,7 +436,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
           </form>
 
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-            সাধারণ শিক্ষার্থী, অভিভাবক বা শিক্ষকদের জন্য রুটিন দেখতে লগইন বাধ্যতামূলক নয় (Read-Only)। শুধুমাত্র সুপার এডমিন কর্তৃক অনুমোদিত এডমিনরাই লগইন করে রুটিন এডিট করতে পারবেন।
+            সাধারণ শিক্ষার্থী, অভিভাবক বা শিক্ষকদের জন্য রুটিন দেখতে লগইন বাধ্যতামূলক নয় (Read-Only)। নিজে থেকে নতুন অ্যাকাউন্ট খুললেও কোনো এডিট অ্যাক্সেস পাওয়া যায় না — শুধুমাত্র সুপার এডমিন কর্তৃক Control Panel থেকে অনুমোদিত ইমেইলগুলোই রুটিন ও ডেটা পরিবর্তন করতে পারবে।
           </p>
         </div>
       </div>
