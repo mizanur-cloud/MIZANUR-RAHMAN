@@ -95,7 +95,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
   const [scanSuccessNotice, setScanSuccessNotice] = useState<string | null>(null);
   const scanNoticeTimerRef = useRef<number | null>(null);
   const { isMobileView } = useViewMode();
-  const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('cards');
+  const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('grid');
   const [mobileDay, setMobileDay] = useState<DayOfWeek>(() => {
     const todayMap: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const today = todayMap[new Date().getDay()];
@@ -741,25 +741,6 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                 <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
                   <button
                     type="button"
-                    onClick={() => setViewMode('table')}
-                    className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                      viewMode === 'table'
-                        ? 'text-slate-900 dark:text-white font-semibold'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {viewMode === 'table' && (
-                      <motion.span
-                        layoutId="teacher-view-mode-thumb"
-                        transition={TAB_SPRING}
-                        className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
-                      />
-                    )}
-                    <List className="w-3.5 h-3.5 relative z-10" />
-                    <span className="relative z-10">Table</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setViewMode('grid')}
                     className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       viewMode === 'grid'
@@ -776,6 +757,25 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                     )}
                     <Grid3X3 className="w-3.5 h-3.5 relative z-10" />
                     <span className="relative z-10">Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('table')}
+                    className={`relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                      viewMode === 'table'
+                        ? 'text-slate-900 dark:text-white font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {viewMode === 'table' && (
+                      <motion.span
+                        layoutId="teacher-view-mode-thumb"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                      />
+                    )}
+                    <List className="w-3.5 h-3.5 relative z-10" />
+                    <span className="relative z-10">Table</span>
                   </button>
                 </div>
 
@@ -1058,25 +1058,6 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
             <div className="flex items-center p-0.5 bg-stone-100 dark:bg-slate-800 rounded-lg border border-stone-200 dark:border-slate-700">
               <button
                 type="button"
-                onClick={() => setMobileFormat('cards')}
-                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
-                  mobileFormat === 'cards'
-                    ? 'text-[#145343] dark:text-emerald-300'
-                    : 'text-stone-600 dark:text-slate-400'
-                }`}
-              >
-                {mobileFormat === 'cards' && (
-                  <motion.span
-                    layoutId="teacher-mobile-format-thumb"
-                    transition={TAB_SPRING}
-                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
-                  />
-                )}
-                <LayoutList className="w-3.5 h-3.5 relative z-10" />
-                <span className="relative z-10">টাইমলাইন</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => setMobileFormat('grid')}
                 className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
                   mobileFormat === 'grid'
@@ -1093,6 +1074,25 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                 )}
                 <Grid3X3 className="w-3.5 h-3.5 relative z-10" />
                 <span className="relative z-10">পূর্ণ গ্রিড</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFormat('cards')}
+                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
+                  mobileFormat === 'cards'
+                    ? 'text-[#145343] dark:text-emerald-300'
+                    : 'text-stone-600 dark:text-slate-400'
+                }`}
+              >
+                {mobileFormat === 'cards' && (
+                  <motion.span
+                    layoutId="teacher-mobile-format-thumb"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                  />
+                )}
+                <LayoutList className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">টাইমলাইন</span>
               </button>
             </div>
           </div>

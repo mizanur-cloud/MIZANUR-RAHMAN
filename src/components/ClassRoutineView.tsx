@@ -150,7 +150,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
   const [secPeriodDrafts, setSecPeriodDrafts] = useState<Record<string, string>>({});
   const { isMobileView } = useViewMode();
   const { isBn, t } = useLanguage();
-  const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('cards');
+  const [mobileFormat, setMobileFormat] = useState<'cards' | 'grid'>('grid');
   const [mobileDay, setMobileDay] = useState<DayOfWeek>(() => {
     const todayMap: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const today = todayMap[new Date().getDay()];
@@ -560,7 +560,10 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
   };
 
   const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34 };
+  const SLOT_SPRING = { type: 'spring' as const, stiffness: 420, damping: 28, mass: 0.7 };
   const SLOT_EASE = [0.16, 1, 0.3, 1] as const;
+  const SLOT_HOVER_SHADOW = '0 10px 22px -8px rgba(20, 83, 67, 0.26), 0 4px 10px -4px rgba(15, 23, 42, 0.1)';
+  const EMPTY_SLOT_HOVER_SHADOW = '0 6px 14px -6px rgba(20, 83, 67, 0.18)';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1531,25 +1534,6 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
             <div className="flex items-center p-0.5 bg-stone-100 dark:bg-slate-800 rounded-lg border border-stone-200 dark:border-slate-700">
               <button
                 type="button"
-                onClick={() => setMobileFormat('cards')}
-                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
-                  mobileFormat === 'cards'
-                    ? 'text-[#145343] dark:text-emerald-300'
-                    : 'text-stone-600 dark:text-slate-400'
-                }`}
-              >
-                {mobileFormat === 'cards' && (
-                  <motion.span
-                    layoutId="class-mobile-format-thumb"
-                    transition={TAB_SPRING}
-                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
-                  />
-                )}
-                <LayoutList className="w-3.5 h-3.5 relative z-10" />
-                <span className="relative z-10">টাইমলাইন</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => setMobileFormat('grid')}
                 className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
                   mobileFormat === 'grid'
@@ -1566,6 +1550,25 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                 )}
                 <Grid3X3 className="w-3.5 h-3.5 relative z-10" />
                 <span className="relative z-10">পূর্ণ গ্রিড</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFormat('cards')}
+                className={`relative min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md flex items-center gap-1 transition-colors ${
+                  mobileFormat === 'cards'
+                    ? 'text-[#145343] dark:text-emerald-300'
+                    : 'text-stone-600 dark:text-slate-400'
+                }`}
+              >
+                {mobileFormat === 'cards' && (
+                  <motion.span
+                    layoutId="class-mobile-format-thumb"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 bg-white dark:bg-slate-700 rounded-md shadow-2xs"
+                  />
+                )}
+                <LayoutList className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">টাইমলাইন</span>
               </button>
             </div>
           </div>
@@ -1647,10 +1650,10 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${selectedClass?.id}_${selectedSection?.id}_${activeMobileDay}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: SLOT_EASE }}
             className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden"
           >
             {allDisplayPeriods.map((period, pIdx) => {
@@ -1725,9 +1728,22 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
               return (
                 <motion.div
                   key={period.periodIndex}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
+                  initial={{ opacity: 0, x: -6, y: 10 }}
+                  animate={{ opacity: 1, x: 0, y: 0 }}
+                  whileHover={{
+                    x: 3,
+                    backgroundColor: isSelectedSwap
+                      ? undefined
+                      : 'rgba(20, 83, 67, 0.045)',
+                  }}
+                  whileTap={readOnly ? undefined : { scale: 0.985 }}
+                  transition={{
+                    duration: 0.24,
+                    delay: slotDelay,
+                    ease: SLOT_EASE,
+                    x: SLOT_SPRING,
+                    scale: SLOT_SPRING,
+                  }}
                   onClick={() => handleSlotClick(activeMobileDay, period.periodIndex)}
                   className={`px-3.5 py-3.5 flex items-center gap-3 transition-colors ${
                     readOnly ? '' : 'cursor-pointer active:bg-stone-50 dark:active:bg-slate-800/60'
@@ -1830,10 +1846,10 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${selectedClass?.id}_${selectedSection?.id}_mobile_grid`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.11 }}
+            initial={{ opacity: 0, y: 10, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: SLOT_EASE }}
             className="bg-white/92 dark:bg-[#0c1420]/90 backdrop-blur-md rounded-xl border border-stone-200/90 dark:border-emerald-500/20 overflow-hidden"
           >
             <table className="w-full table-fixed border-collapse text-left">
@@ -1950,10 +1966,11 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                             ) : (
                               <motion.button
                                 type="button"
-                                initial={{ opacity: 0, y: 4 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{ duration: 0.14, delay: slotDelay, ease: SLOT_EASE }}
-                                whileTap={{ scale: 0.95 }}
+                                initial={{ opacity: 0, y: 6, scale: 0.95 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                whileHover={{ scale: 1.05, y: -1 }}
+                                whileTap={{ scale: 0.93 }}
+                                transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE, scale: SLOT_SPRING, y: SLOT_SPRING }}
                                 onClick={() => handleSlotClick(day, period.periodIndex)}
                                 aria-label={`${day} P${period.periodIndex} assign`}
                                 className={`w-full h-[46px] flex items-center justify-center rounded border border-dashed transition-colors ${
@@ -1961,7 +1978,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                     ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-700'
                                     : isSwapMode
                                     ? 'border-amber-300 dark:border-amber-800 text-amber-600'
-                                    : 'border-slate-200/80 dark:border-slate-800 text-slate-300 dark:text-slate-600 active:border-[#145343] active:text-[#145343]'
+                                    : 'border-slate-200/80 dark:border-slate-800 text-slate-300 dark:text-slate-600 hover:border-[#145343] hover:text-[#145343] active:border-[#145343] active:text-[#145343]'
                                 }`}
                               >
                                 <Plus className="w-3 h-3" />
@@ -1983,20 +2000,31 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                             className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                           >
                             <motion.div
-                              initial={{ opacity: 0, y: 5 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
-                              whileTap={readOnly ? undefined : { scale: 0.96 }}
+                              initial={{ opacity: 0, y: 8, scale: 0.93 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              whileHover={{
+                                y: -1.5,
+                                scale: 1.045,
+                                boxShadow: SLOT_HOVER_SHADOW,
+                              }}
+                              whileTap={readOnly ? undefined : { scale: 0.95 }}
+                              transition={{
+                                duration: 0.2,
+                                delay: slotDelay,
+                                ease: SLOT_EASE,
+                                scale: SLOT_SPRING,
+                                y: SLOT_SPRING,
+                              }}
                               onClick={() => handleSlotClick(day, period.periodIndex)}
                               title={`${subject?.name || 'Class'}${teacher?.name ? ` — ${teacher.name} (${teacher.initials})` : ''}${entry.room ? ` [${entry.room}]` : ''}`}
-                              className={`h-[46px] p-[2.5px] rounded border text-left flex flex-col justify-between overflow-hidden ${
+                              className={`relative z-0 hover:z-10 h-[46px] p-[2.5px] rounded border text-left flex flex-col justify-between overflow-hidden transition-colors ${
                                 readOnly ? 'cursor-default' : 'cursor-pointer'
                               } ${
                                 isSelectedSwapSource
                                   ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-500 ring-1 ring-amber-500'
                                   : hasConflict
                                   ? 'bg-amber-50 dark:bg-amber-950/45 border-amber-300 dark:border-amber-700'
-                                  : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700'
+                                  : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700 hover:border-[#145343] dark:hover:border-emerald-500'
                               }`}
                             >
                               <div className="flex items-center gap-[2px] min-w-0">
@@ -2029,10 +2057,21 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                           className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                         >
                           <motion.div
-                            initial={{ opacity: 0, y: 5 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
-                            whileTap={readOnly ? undefined : { scale: 0.96 }}
+                            initial={{ opacity: 0, y: 8, scale: 0.93 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            whileHover={{
+                              y: -1.5,
+                              scale: 1.045,
+                              boxShadow: SLOT_HOVER_SHADOW,
+                            }}
+                            whileTap={readOnly ? undefined : { scale: 0.95 }}
+                            transition={{
+                              duration: 0.2,
+                              delay: slotDelay,
+                              ease: SLOT_EASE,
+                              scale: SLOT_SPRING,
+                              y: SLOT_SPRING,
+                            }}
                             onClick={() => handleSlotClick(day, period.periodIndex)}
                             title={slotEntries
                               .map(e => {
@@ -2041,14 +2080,14 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                 return `${sub?.name || 'Class'} (${tch?.initials || '—'})`;
                               })
                               .join(', ')}
-                            className={`h-[46px] p-[2px] rounded border text-left flex flex-col justify-center gap-[1.5px] overflow-hidden ${
+                            className={`relative z-0 hover:z-10 h-[46px] p-[2px] rounded border text-left flex flex-col justify-center gap-[1.5px] overflow-hidden transition-colors ${
                               readOnly ? 'cursor-default' : 'cursor-pointer'
                             } ${
                               isSelectedSwapSource
                                 ? 'bg-amber-100 dark:bg-amber-950 border-amber-500 ring-1 ring-amber-500'
                                 : hasConflict
                                 ? 'bg-amber-50 dark:bg-amber-950/45 border-amber-300 dark:border-amber-700'
-                                : 'bg-[#eef5f2]/90 dark:bg-emerald-950/45 border-[#bfd5cc] dark:border-emerald-800'
+                                : 'bg-[#eef5f2]/90 dark:bg-emerald-950/45 border-[#bfd5cc] dark:border-emerald-800 hover:border-[#145343] dark:hover:border-emerald-500'
                             }`}
                           >
                             {slotEntries.map(entry => {
@@ -2085,10 +2124,10 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
       <AnimatePresence mode="wait">
       <motion.div
         key={`${selectedClass?.id}_${selectedSection?.id}_grid`}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.14 }}
+        initial={{ opacity: 0, y: 12, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -8 }}
+        transition={{ duration: 0.24, ease: SLOT_EASE }}
         className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
       >
         <div className="overflow-x-auto">
@@ -2239,13 +2278,27 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                 }
                               >
                               <motion.div
-                                initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                                animate={{ opacity: isDragSourceCell ? 0.45 : 1, y: 0, scale: isDragOverCell && isDropValid ? 1.02 : 1 }}
-                                transition={{ duration: 0.18, delay: dragSource ? 0 : slotDelay, ease: SLOT_EASE }}
-                                whileHover={readOnly || dragSource ? undefined : { y: -1.5, scale: 1.015 }}
-                                whileTap={readOnly || dragSource ? undefined : { scale: 0.97 }}
+                                initial={{ opacity: 0, y: 12, scale: 0.94 }}
+                                animate={{ opacity: isDragSourceCell ? 0.45 : 1, y: 0, scale: isDragOverCell && isDropValid ? 1.03 : 1 }}
+                                whileHover={
+                                  dragSource
+                                    ? undefined
+                                    : {
+                                        y: -3,
+                                        scale: 1.028,
+                                        boxShadow: SLOT_HOVER_SHADOW,
+                                      }
+                                }
+                                whileTap={readOnly || dragSource ? undefined : { scale: 0.965, y: -1 }}
+                                transition={{
+                                  duration: 0.24,
+                                  delay: dragSource ? 0 : slotDelay,
+                                  ease: SLOT_EASE,
+                                  y: SLOT_SPRING,
+                                  scale: SLOT_SPRING,
+                                }}
                                 onClick={() => handleSlotClick(day, period.periodIndex)}
-                                className={`group relative p-2 rounded-lg border text-left transition-colors h-14 flex flex-col justify-between ${
+                                className={`group relative overflow-hidden p-2 rounded-lg border text-left transition-colors h-14 flex flex-col justify-between hover:z-20 ${
                                   readOnly
                                     ? 'cursor-default'
                                     : canDragThisSlot
@@ -2268,9 +2321,14 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                     ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 ring-1 ring-amber-400'
                                     : isSwapMode
                                     ? 'bg-white dark:bg-slate-800/80 border-amber-200 dark:border-amber-800 hover:border-amber-500'
-                                    : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/80 hover:border-[#145343] dark:hover:border-emerald-500'
+                                    : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/80 hover:border-[#145343] dark:hover:border-emerald-500 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20'
                                 }`}
                               >
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute left-0 top-1 bottom-1 w-[3px] rounded-r opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+                                  style={{ backgroundColor: subject?.color || '#145343' }}
+                                />
                                 <div className="flex items-center justify-between gap-1">
                                   <div className="font-bold text-[11px] text-slate-900 dark:text-slate-100 truncate flex items-center gap-1">
                                     {canDragThisSlot && (
@@ -2323,13 +2381,27 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                             }
                           >
                           <motion.div
-                            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                            animate={{ opacity: isDragSourceCell ? 0.45 : 1, y: 0, scale: isDragOverCell && isDropValid ? 1.02 : 1 }}
-                            transition={{ duration: 0.18, delay: dragSource ? 0 : slotDelay, ease: SLOT_EASE }}
-                            whileHover={readOnly || dragSource ? undefined : { y: -1.5, scale: 1.015 }}
-                            whileTap={readOnly || dragSource ? undefined : { scale: 0.97 }}
+                            initial={{ opacity: 0, y: 12, scale: 0.94 }}
+                            animate={{ opacity: isDragSourceCell ? 0.45 : 1, y: 0, scale: isDragOverCell && isDropValid ? 1.03 : 1 }}
+                            whileHover={
+                              dragSource
+                                ? undefined
+                                : {
+                                    y: -3,
+                                    scale: 1.028,
+                                    boxShadow: SLOT_HOVER_SHADOW,
+                                  }
+                            }
+                            whileTap={readOnly || dragSource ? undefined : { scale: 0.965, y: -1 }}
+                            transition={{
+                              duration: 0.24,
+                              delay: dragSource ? 0 : slotDelay,
+                              ease: SLOT_EASE,
+                              y: SLOT_SPRING,
+                              scale: SLOT_SPRING,
+                            }}
                             onClick={() => handleSlotClick(day, period.periodIndex)}
-                            className={`p-1 rounded-lg border transition-colors min-h-14 flex flex-col justify-center gap-1 ${
+                            className={`relative p-1 rounded-lg border transition-colors min-h-14 flex flex-col justify-center gap-1 hover:z-20 ${
                               readOnly
                                 ? 'cursor-default'
                                 : canDragThisSlot
@@ -2348,7 +2420,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                                 ? 'opacity-60 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40'
                                 : isSelectedSwapSource
                                 ? 'bg-amber-100 dark:bg-amber-950 border-amber-500 ring-2 ring-amber-500'
-                                : 'border-[#bfd5cc] dark:border-emerald-800/80 bg-[#eef5f2]/60 dark:bg-emerald-950/30 hover:border-[#145343]'
+                                : 'border-[#bfd5cc] dark:border-emerald-800/80 bg-[#eef5f2]/60 dark:bg-emerald-950/30 hover:border-[#145343] dark:hover:border-emerald-500'
                             }`}
                           >
                             {slotEntries.map(entry => {
@@ -2406,14 +2478,28 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                         ) : (
                           <motion.button
                             type="button"
-                            initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                            animate={{ opacity: 1, y: 0, scale: isDragOverCell && isDropValid ? 1.02 : 1 }}
-                            transition={{ duration: 0.16, delay: dragSource ? 0 : slotDelay, ease: SLOT_EASE }}
-                            whileHover={dragSource ? undefined : { y: -1, scale: 1.015 }}
-                            whileTap={dragSource ? undefined : { scale: 0.96 }}
+                            initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                            animate={{ opacity: 1, y: 0, scale: isDragOverCell && isDropValid ? 1.03 : 1 }}
+                            whileHover={
+                              dragSource
+                                ? undefined
+                                : {
+                                    y: -2,
+                                    scale: 1.022,
+                                    boxShadow: EMPTY_SLOT_HOVER_SHADOW,
+                                  }
+                            }
+                            whileTap={dragSource ? undefined : { scale: 0.95 }}
+                            transition={{
+                              duration: 0.2,
+                              delay: dragSource ? 0 : slotDelay,
+                              ease: SLOT_EASE,
+                              y: SLOT_SPRING,
+                              scale: SLOT_SPRING,
+                            }}
                             onClick={() => handleSlotClick(day, period.periodIndex)}
                             title={isDropBlocked && dragPreview?.reason ? dragPreview.reason : undefined}
-                            className={`w-full h-14 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-0.5 text-xs cursor-pointer ${
+                            className={`relative w-full h-14 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-0.5 text-xs cursor-pointer hover:z-10 ${
                               isDragOverCell && isDropValid
                                 ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 ring-2 ring-emerald-500'
                                 : isDragOverCell && isDropBlocked
