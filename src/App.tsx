@@ -8,6 +8,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { saveAs } from 'file-saver';
 import {
+  AcademicCalendarDayOverride,
   AcademicCalendarDoc,
   AdminAccount,
   AnnualSubjectPlan,
@@ -2374,13 +2375,17 @@ export default function App() {
     }
   };
 
-  const handleSyncAllAnnualPlansWithOffDays = async (offDates: string[]): Promise<number> => {
+  const handleSyncAllAnnualPlansWithOffDays = async (
+    offDates: string[],
+    calendarOverridesOverride?: Record<string, AcademicCalendarDayOverride>
+  ): Promise<number> => {
     if (!canEdit || !email || !firebaseUser) {
       showNotice('অনুমতি নেই: লেসন প্ল্যান সিঙ্ক করতে Admin লগইন প্রয়োজন।');
       return 0;
     }
     const activeYear = selectedCalendarYear;
     const activeCal = academicCalendarsByYear[activeYear];
+    const effectiveOverrides = calendarOverridesOverride ?? activeCal.customOverrides;
     const updatedList: AnnualSubjectPlan[] = [];
     const actorRole: 'super_admin' | 'admin' = isSuperAdmin ? 'super_admin' : 'admin';
 
@@ -2391,7 +2396,7 @@ export default function App() {
         workingDays: data.settings.workingDays,
         entries: data.entries,
         offDates,
-        calendarOverrides: activeCal.customOverrides,
+        calendarOverrides: effectiveOverrides,
         academicYearFallback: activeYear,
         classes: data.classes,
         syncPlannedTotal: true,
@@ -2426,13 +2431,15 @@ export default function App() {
     return updatedList.length;
   };
 
-  const handleApplyYearlyCountsToAllSubjects = async (): Promise<number> => {
+  const handleApplyYearlyCountsToAllSubjects = async (
+    calendarOverride?: AcademicCalendarDoc
+  ): Promise<number> => {
     if (!canEdit || !email || !firebaseUser) {
       showNotice('অনুমতি নেই: সকল বিষয়ে বার্ষিক ক্লাস সংখ্যা সিঙ্ক করতে Admin লগইন প্রয়োজন।');
       return 0;
     }
     const activeYear = selectedCalendarYear;
-    const activeCal = academicCalendarsByYear[activeYear];
+    const activeCal = calendarOverride ?? academicCalendarsByYear[activeYear];
     const calendarStats = getCalendarActiveClassStats({
       academicYear: activeYear,
       offDates: activeCal.offDates,
@@ -3178,8 +3185,11 @@ export default function App() {
                 <AcademicCalendarView
                   calendar={academicCalendar}
                   annualPlans={annualPlans}
+                  lessonPlans={lessonPlans}
                   classes={data.classes}
                   subjects={data.subjects}
+                  selectedClassId={selectedClassId}
+                  setSelectedClassId={setSelectedClassId}
                   teachers={data.teachers}
                   proxyLogs={proxyLogs}
                   entries={data.entries}

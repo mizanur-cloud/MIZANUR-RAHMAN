@@ -19,7 +19,6 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
-  BarChart3,
   BookOpen,
   CalendarDays,
   CalendarOff,
@@ -47,6 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { isPlayOrNursery } from '../services/parallelSubjects';
 import { sortSubjectIdsForClass } from '../services/subjectCatalogNormalizer';
 import {
@@ -85,7 +85,6 @@ import {
 import { getFreshIdToken } from '../services/rbacService';
 import { AnnualLessonPlanModule } from './AnnualLessonPlanModule';
 import { TeacherAbsenceHeatmap } from './TeacherAbsenceHeatmap';
-import { TermClassChartView } from './TermClassChartView';
 
 interface AnnualPlanDashboardViewProps {
   classes: SchoolClass[];
@@ -178,7 +177,8 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
   onSelectCalendarYear,
 }) => {
   const { isMobileView } = useViewMode();
-  const [viewMode, setViewMode] = useState<'tracker' | 'term_chart' | 'syllabus'>('tracker');
+  const { t } = useLanguage();
+  const [viewMode, setViewMode] = useState<'tracker' | 'syllabus'>('tracker');
   const activeClass = classes.find(c => c.id === selectedClassId) || classes[0];
   const academicYear = resolveCalendarYearKey(selectedCalendarYear || settings.academicYear);
   const offDateSet = useMemo(() => new Set(offDates), [offDates]);
@@ -1317,20 +1317,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
               }`}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>শ্রেণি ও বিষয়ভিত্তিক ক্লাস প্ল্যান (Routine)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode('term_chart')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                viewMode === 'term_chart'
-                  ? 'bg-[#145343] dark:bg-emerald-600 text-white'
-                  : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-              <span>পরীক্ষা / টার্ম ভিত্তিক ক্লাস চার্ট (Term Chart)</span>
+              <span>{t('Annual Lesson Plan (Routine)', 'শ্রেণি ও বিষয়ভিত্তিক ক্লাস প্ল্যান (Routine)')}</span>
             </button>
 
             <button
@@ -1343,7 +1330,7 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
               }`}
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>সাধারণ অধ্যায়ভিত্তিক তালিকা</span>
+              <span>{t('Chapter Syllabus List', 'সাধারণ অধ্যায়ভিত্তিক তালিকা')}</span>
             </button>
           </div>
 
@@ -1383,21 +1370,6 @@ export const AnnualPlanDashboardView: React.FC<AnnualPlanDashboardViewProps> = (
             onQuickToggleStatus={onQuickToggleLessonPlanStatus}
             onDeleteLessonPlan={onDeleteLessonPlan}
             onBulkImportLessonPlans={onBulkImportLessonPlans}
-          />
-        ) : viewMode === 'term_chart' ? (
-          <TermClassChartView
-            classes={classes}
-            subjects={subjects}
-            entries={entries}
-            settings={{ ...settings, academicYear }}
-            selectedClassId={selectedClassId}
-            setSelectedClassId={setSelectedClassId}
-            annualPlans={annualPlans}
-            offDates={offDates}
-            calendarOverrides={calendarOverrides}
-            onOpenAcademicCalendar={onOpenAcademicCalendar}
-            selectedCalendarYear={academicYear}
-            onSelectCalendarYear={onSelectCalendarYear}
           />
         ) : (
           <>

@@ -529,6 +529,184 @@ Return STRICT JSON matching this exact shape with no markdown fences:
   }
 });
 
+// Protected API route to parse Academic Calendar files (PDF / Word / Text / Image)
+app.post('/api/parse-academic-calendar-file', requireActiveAdmin, async (req: AuthenticatedReq, res: Response) => {
+  try {
+    const { base64Data, rawText, mimeType, fileName, academicYear } = req.body ?? {};
+
+    const hasBase64 = typeof base64Data === 'string' && base64Data.trim().length > 0;
+    const hasRawText = typeof rawText === 'string' && rawText.trim().length > 0;
+
+    if (!hasBase64 && !hasRawText) {
+      return res.status(400).json({ error: 'ক্যালেন্ডার ফাইলের কোনো ডেটা বা টেক্সট পাওয়া যায়নি।' });
+    }
+
+    const safeFileName =
+      typeof fileName === 'string'
+        ? fileName.replace(/[\r\n\t"'`\\<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'academic_calendar'
+        : 'academic_calendar';
+    const yearNum = Number(academicYear);
+    const safeYear =
+      Number.isFinite(yearNum) && yearNum >= 2000 && yearNum <= 2100 ? String(Math.round(yearNum)) : '2026';
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({ error: 'সার্ভারে AI পার্সিং সার্ভিস কনফিগার করা নেই।' });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const systemInstruction = `You are an Academic Calendar extraction assistant for a school (supports English and Bengali).
+Extract every calendar date row that has an event, holiday, vacation, exam, meeting, co-curricular activity, or explicit regular-class/reopening status from the uploaded document for academic year ${safeYear}.
+If a holiday/vacation/exam spans a date range (e.g. "17 Mar - 26 Mar: Eid Vacation"), expand it into individual daily entries for each date in that range (max 45 days per range).
+Convert Bengali digits (০-৯) to Western digits.
+
+Classify each date's "color" strictly as one of:
+- "blue": Regular class / academic activity / school reopening / admission
+- "olive": Exam / Monthly Test / Model Test / Half Yearly / Annual Exam / Assessment / Viva
+- "red": Weekly holiday / Government holiday / School closed / Off day
+- "yellow": Long vacation (Summer, Winter, Eid, Puja, Ramadan vacation)
+- "purple": Co-curricular / Sports / Olympiad / Competition / Cultural / Science fair / Tour
+- "green": National or Religious observance day
+- "lavender": Council / Governing Body / Guardian / Parents meeting / Result publication
+- "neutral": General / unclassified
+
+Set "isOffDay": true for holidays, vacations, Friday/Saturday weekly off, or closed school days; false for active class days, exams, or programs held with school open.
+Set "dateCellRed": true for weekly/government holidays, vacations, or closed days.
+
+Return STRICT JSON with no markdown fences:
+{
+  "institutionTitle": "optional school name if present",
+  "items": [
+    {
+      "date": "${safeYear}-01-01",
+      "label": "short event/holiday label",
+      "color": "blue",
+      "secondaryLabel": "",
+      "secondaryColor": "",
+      "isOffDay": false,
+      "dateCellRed": false
+    }
+  ]
+}`;
+
+    const userPrompt = `Extract the complete academic calendar schedule for year ${safeYear} from file "${safeFileName}". Include every holiday, vacation, exam, national/religious day, event, meeting, and key academic reopening/regular class date as YYYY-MM-DD entries.`;
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+      { text: userPrompt },
+    ];
+
+    if (hasRawText) {
+      parts.push({ text: rawText.trim().slice(0, 120000) });
+    } else if (hasBase64) {
+      const EXT_MIME_FALLBACK: Record<string, string> = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.pdf': 'application/pdf',
+        '.txt': 'text/plain',
+        '.csv': 'text/csv',
+        '.doc': 'application/msword',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      };
+      const rawMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
+      const ext = typeof fileName === 'string' ? path.extname(fileName.trim()).toLowerCase() : '';
+      const normalizedMime =
+        !rawMime || rawMime === 'application/octet-stream'
+          ? EXT_MIME_FALLBACK[ext] || 'application/pdf'
+          : rawMime;
+
+      if (!ALLOWED_PARSE_MIME_TYPES.has(normalizedMime)) {
+        return res.status(400).json({
+          error: 'এই ফাইল ফরম্যাটটি AI পার্সার দ্বারা সমর্থিত নয়।',
+        });
+      }
+
+      const cleanBase64 = base64Data.trim();
+      const decodedBytes = Buffer.byteLength(cleanBase64, 'base64');
+      if (decodedBytes <= 0 || decodedBytes > MAX_PARSE_FILE_BYTES) {
+        return res.status(413).json({
+          error: 'ফাইলটি ১৫ মেগাবাইট (MB) সীমার চেয়ে বড়।',
+        });
+      }
+
+      parts.push({
+        inlineData: {
+          mimeType: normalizedMime,
+          data: cleanBase64,
+        },
+      });
+    }
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [{ role: 'user', parts }],
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const jsonText = (response.text || '{}')
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+    const parsed = JSON.parse(jsonText) as { institutionTitle?: string; items?: unknown[] };
+    const VALID_COLORS = new Set(['blue', 'olive', 'red', 'yellow', 'purple', 'green', 'lavender', 'neutral']);
+    const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+
+    const cleanedItems = rawItems
+      .slice(0, 370)
+      .map((item: any) => {
+        const date = typeof item?.date === 'string' ? item.date.trim() : '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+        const label = typeof item?.label === 'string' ? item.label.trim().slice(0, 180) : '';
+        const color =
+          typeof item?.color === 'string' && VALID_COLORS.has(item.color.trim().toLowerCase())
+            ? item.color.trim().toLowerCase()
+            : 'blue';
+        const secondaryLabel =
+          typeof item?.secondaryLabel === 'string' && item.secondaryLabel.trim()
+            ? item.secondaryLabel.trim().slice(0, 180)
+            : undefined;
+        const secondaryColor =
+          secondaryLabel &&
+          typeof item?.secondaryColor === 'string' &&
+          VALID_COLORS.has(item.secondaryColor.trim().toLowerCase())
+            ? item.secondaryColor.trim().toLowerCase()
+            : undefined;
+        const isOffDay = Boolean(item?.isOffDay);
+        const dateCellRed = Boolean(item?.dateCellRed ?? (color === 'red' || color === 'yellow'));
+        return {
+          date,
+          label,
+          color,
+          ...(secondaryLabel && secondaryColor ? { secondaryLabel, secondaryColor } : {}),
+          isOffDay,
+          dateCellRed,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    const institutionTitle =
+      typeof parsed?.institutionTitle === 'string' && parsed.institutionTitle.trim()
+        ? parsed.institutionTitle.trim().slice(0, 160)
+        : undefined;
+
+    return res.json({ success: true, institutionTitle, items: cleanedItems });
+  } catch (error) {
+    console.error('Error in /api/parse-academic-calendar-file:', error);
+    return res.status(500).json({
+      error: 'একাডেমিক ক্যালেন্ডার ফাইল থেকে তথ্য আলাদা করতে সমস্যা হয়েছে।',
+    });
+  }
+});
+
 async function startServer() {
   const httpServer = http.createServer(app);
 

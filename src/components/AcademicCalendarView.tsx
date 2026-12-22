@@ -5,6 +5,7 @@ import {
   AnnualSubjectPlan,
   CalendarTrackColor,
   DayOfWeek,
+  LessonPlanEntry,
   ProxyLogEntry,
   SchoolClass,
   SchoolSettings,
@@ -34,10 +35,13 @@ import {
 import { isPlayOrNursery } from '../services/parallelSubjects';
 import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
 import { useViewMode } from '../context/ViewModeContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
   Calendar,
+  CalendarDays,
   CalendarOff,
   Check,
   CheckSquare,
@@ -45,6 +49,7 @@ import {
   ChevronUp,
   Download,
   Edit3,
+  FileSpreadsheet,
   Loader2,
   MessageCircle,
   Printer,
@@ -53,16 +58,30 @@ import {
   Search,
   Sparkles,
   Square,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { exportAcademicCalendarPdf } from '../services/exportCalendarPdf';
+import {
+  applyParsedCalendarEntries,
+  downloadAcademicCalendarTemplateExcel,
+  parseAcademicCalendarFile,
+  ParsedCalendarDayEntry,
+} from '../services/academicCalendarParser';
+import { getFreshIdToken } from '../services/rbacService';
 import { WhatsAppNoticeModal } from './WhatsAppNoticeModal';
+import { MonthlyClassChartView } from './MonthlyClassChartView';
+import { TermClassChartView } from './TermClassChartView';
 
 interface AcademicCalendarViewProps {
   calendar: AcademicCalendarDoc;
   annualPlans: AnnualSubjectPlan[];
+  lessonPlans?: LessonPlanEntry[];
   classes: SchoolClass[];
   subjects: Subject[];
+  selectedClassId?: string;
+  setSelectedClassId?: (id: string) => void;
   teachers?: Teacher[];
   proxyLogs?: ProxyLogEntry[];
   entries?: TimetableEntry[];
@@ -71,8 +90,11 @@ interface AcademicCalendarViewProps {
   actorName: string;
   readOnly?: boolean;
   onSaveCalendar: (next: AcademicCalendarDoc, summary: string) => Promise<void>;
-  onSyncAnnualPlansWithOffDays?: (offDates: string[]) => Promise<number>;
-  onApplyYearlyCountsToAnnualPlans?: () => Promise<number>;
+  onSyncAnnualPlansWithOffDays?: (
+    offDates: string[],
+    calendarOverrides?: Record<string, AcademicCalendarDayOverride>
+  ) => Promise<number>;
+  onApplyYearlyCountsToAnnualPlans?: (calendarOverride?: AcademicCalendarDoc) => Promise<number>;
   onOpenAnnualPlan?: () => void;
   onUpdateWhatsAppTemplates?: (cleanedTemplates: WhatsAppMessageTemplates) => void;
   selectedCalendarYear?: SupportedCalendarYear;
@@ -115,8 +137,11 @@ const COLOR_OPTIONS: { value: CalendarTrackColor; label: string }[] = [
 export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   calendar,
   annualPlans,
+  lessonPlans = [],
   classes,
   subjects,
+  selectedClassId,
+  setSelectedClassId,
   teachers = [],
   proxyLogs = [],
   entries = [],
@@ -133,6 +158,11 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   onSelectCalendarYear,
 }) => {
   const { isMobileView } = useViewMode();
+  const { t } = useLanguage();
+  const [activeSubTab, setActiveSubTab] = useState<'calendar' | 'monthly_chart' | 'term_chart'>('calendar');
+  const [internalSelectedClassId, setInternalSelectedClassId] = useState<string>(() => classes[0]?.id || '');
+  const resolvedSelectedClassId = selectedClassId || internalSelectedClassId || classes[0]?.id || '';
+  const handleSelectClassId = setSelectedClassId || setInternalSelectedClassId;
   const [selectedQuarter, setSelectedQuarter] = useState<'all' | 1 | 2 | 3 | 4>(() => {
     const m = new Date().getMonth() + 1;
     if (m <= 3) return 1;
@@ -148,6 +178,25 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   const [isApplyingYearlyCounts, setIsApplyingYearlyCounts] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [noticeText, setNoticeText] = useState<string | null>(null);
+
+  // Academic Calendar File Upload (PDF / Word / Excel) State
+  const calendarFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [isParsingCalendarFile, setIsParsingCalendarFile] = useState(false);
+  const [isApplyingCalendarImport, setIsApplyingCalendarImport] = useState(false);
+  const [calendarImportError, setCalendarImportError] = useState<string | null>(null);
+  const [pendingCalendarImport, setPendingCalendarImport] = useState<{
+    fileName: string;
+    source: 'excel' | 'csv' | 'word' | 'pdf' | 'ai';
+    items: ParsedCalendarDayEntry[];
+    warnings: string[];
+    detectedInstitutionTitle?: string;
+    applyInstitutionTitle: boolean;
+    mergeMode: 'merge' | 'replace';
+    applyOffDays: boolean;
+    includeWeekendsInReplace: boolean;
+    autoSyncLessonPlans: boolean;
+    filter: 'all' | 'off' | 'exam' | 'event';
+  } | null>(null);
 
   // Yearly Subject Class Count Panel Controls
   const [showYearlySubjectMatrix, setShowYearlySubjectMatrix] = useState(true);
@@ -537,6 +586,159 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     }
   };
 
+  const handleCalendarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || readOnly) return;
+
+    setCalendarImportError(null);
+    setNoticeText(null);
+    setIsParsingCalendarFile(true);
+
+    try {
+      const idToken = await getFreshIdToken();
+      const result = await parseAcademicCalendarFile(file, {
+        academicYear: activeAcademicYear,
+        idToken,
+      });
+
+      if (result.items.length === 0) {
+        setCalendarImportError(
+          result.warnings[0] ||
+            t(
+              'No valid calendar dates found in this file. Try PDF, Word (.docx), or Excel (.xlsx/.csv) with Date & Event columns.',
+              'এই ফাইল থেকে কোনো বৈধ তারিখ বা ইভেন্ট পাওয়া যায়নি। Date এবং Event কলামসহ PDF, Word (.docx) বা Excel (.xlsx/.csv) আপলোড করুন।'
+            )
+        );
+        return;
+      }
+
+      setPendingCalendarImport({
+        fileName: file.name,
+        source: result.source,
+        items: result.items,
+        warnings: result.warnings,
+        detectedInstitutionTitle: result.detectedInstitutionTitle,
+        applyInstitutionTitle: Boolean(result.detectedInstitutionTitle),
+        mergeMode: 'merge',
+        applyOffDays: true,
+        includeWeekendsInReplace: true,
+        autoSyncLessonPlans: true,
+        filter: 'all',
+      });
+    } catch (err: any) {
+      setCalendarImportError(
+        err?.message ||
+          t(
+            'Failed to read the uploaded calendar file.',
+            'আপলোড করা ক্যালেন্ডার ফাইলটি পড়তে সমস্যা হয়েছে।'
+          )
+      );
+    } finally {
+      setIsParsingCalendarFile(false);
+    }
+  };
+
+  const handleUpdatePendingCalendarRow = (
+    dateKey: string,
+    patch: Partial<ParsedCalendarDayEntry>
+  ) => {
+    setPendingCalendarImport(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        items: prev.items.map(item =>
+          item.date === dateKey ? { ...item, ...patch } : item
+        ),
+      };
+    });
+  };
+
+  const handleRemovePendingCalendarRow = (dateKey: string) => {
+    setPendingCalendarImport(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        items: prev.items.filter(item => item.date !== dateKey),
+      };
+    });
+  };
+
+  const handleConfirmApplyCalendarImport = async () => {
+    if (!pendingCalendarImport || readOnly) return;
+    if (pendingCalendarImport.items.length === 0) return;
+
+    setIsApplyingCalendarImport(true);
+    setCalendarImportError(null);
+    try {
+      const { nextOffDates, nextOverrides } = applyParsedCalendarEntries({
+        existingOffDates: calendar.offDates || [],
+        existingOverrides: calendar.customOverrides || {},
+        parsedItems: pendingCalendarImport.items,
+        mode: pendingCalendarImport.mergeMode,
+        applyOffDays: pendingCalendarImport.applyOffDays,
+        includeWeekendsInReplace: pendingCalendarImport.includeWeekendsInReplace,
+        academicYear: activeAcademicYear,
+      });
+
+      const nextDoc: AcademicCalendarDoc = {
+        ...calendar,
+        id: activeAcademicYear,
+        academicYear: activeAcademicYear,
+        institutionTitle:
+          pendingCalendarImport.applyInstitutionTitle && pendingCalendarImport.detectedInstitutionTitle
+            ? pendingCalendarImport.detectedInstitutionTitle.slice(0, 160)
+            : calendar.institutionTitle || 'Icon Dreams School & College, Rangpur',
+        offDates: nextOffDates,
+        customOverrides: nextOverrides,
+        updatedAt: new Date().toISOString(),
+        updatedByUid: actorUid || 'admin',
+        updatedByName: actorName || 'Admin',
+      };
+
+      const importedCount = pendingCalendarImport.items.length;
+      const importedFileName = pendingCalendarImport.fileName;
+      const shouldSyncPlans = pendingCalendarImport.autoSyncLessonPlans;
+
+      await onSaveCalendar(
+        nextDoc,
+        `একাডেমিক ক্যালেন্ডার ফাইল ইমপোর্ট (${importedFileName}): ${importedCount}টি তারিখ আপডেট`
+      );
+
+      let syncedPlansCount = 0;
+      if (shouldSyncPlans) {
+        if (onApplyYearlyCountsToAnnualPlans) {
+          syncedPlansCount = await onApplyYearlyCountsToAnnualPlans(nextDoc);
+        } else if (onSyncAnnualPlansWithOffDays) {
+          syncedPlansCount = await onSyncAnnualPlansWithOffDays(nextOffDates, nextOverrides);
+        }
+      }
+
+      setPendingCalendarImport(null);
+      setNoticeText(
+        shouldSyncPlans && syncedPlansCount > 0
+          ? t(
+              `Imported ${importedCount} calendar dates from "${importedFileName}" and auto-synced ${syncedPlansCount} Lesson Plans & Class Charts across the app.`,
+              `"${importedFileName}" থেকে ${importedCount}টি তারিখ সফলভাবে ইমপোর্ট হয়েছে এবং ${syncedPlansCount}টি লেসন প্ল্যান ও সব ক্লাস চার্ট স্বয়ংক্রিয়ভাবে আপডেট হয়েছে।`
+            )
+          : t(
+              `Imported ${importedCount} calendar dates from "${importedFileName}". Calendar, Monthly/Annual Chart, Term Chart, and KPIs are now updated.`,
+              `"${importedFileName}" থেকে ${importedCount}টি তারিখ সফলভাবে ইমপোর্ট হয়েছে। ক্যালেন্ডার, মাসিক/বার্ষিক চার্ট, টার্ম চার্ট ও সব হিসাব স্বয়ংক্রিয়ভাবে আপডেট হয়েছে।`
+            )
+      );
+    } catch (err: any) {
+      setCalendarImportError(
+        err?.message ||
+          t(
+            'Could not save the imported calendar.',
+            'ইমপোর্ট করা ক্যালেন্ডার সংরক্ষণ করতে সমস্যা হয়েছে।'
+          )
+      );
+    } finally {
+      setIsApplyingCalendarImport(false);
+    }
+  };
+
   const openDayEditor = (effective: AcademicCalendarDaySeed) => {
     if (readOnly) return;
     setEditingDaySeed(effective);
@@ -678,6 +880,105 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Sub-module Switcher inside Academic Calendar */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('calendar')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeSubTab === 'calendar'
+                ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('Academic Calendar', 'একাডেমিক ক্যালেন্ডার')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('monthly_chart')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeSubTab === 'monthly_chart'
+                ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('Annual & Monthly Class Chart', 'মাসিক ও বার্ষিক ক্লাস চার্ট (Annual)')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('term_chart')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeSubTab === 'term_chart'
+                ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('Exam / Term Class Chart', 'পরীক্ষা / টার্ম ভিত্তিক ক্লাস চার্ট (Term Chart)')}</span>
+          </button>
+        </div>
+
+        {onSelectCalendarYear && activeSubTab !== 'calendar' && (
+          <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-1.5 inline-flex items-center gap-1.5">
+            <span className="text-[11px] font-bold text-stone-500 dark:text-slate-400 px-2 whitespace-nowrap">
+              {t('Calendar Session:', 'ক্যালেন্ডার সেশন:')}
+            </span>
+            {SUPPORTED_CALENDAR_YEARS.map(yearOpt => (
+              <button
+                key={yearOpt}
+                type="button"
+                onClick={() => onSelectCalendarYear(yearOpt)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  activeCalendarYearKey === yearOpt
+                    ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                    : 'text-stone-600 dark:text-slate-300 hover:bg-[#f7f5f0] dark:hover:bg-slate-800/70'
+                }`}
+              >
+                {yearOpt} Calendar
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {activeSubTab === 'monthly_chart' ? (
+        <MonthlyClassChartView
+          classes={classes}
+          subjects={subjects}
+          entries={entries}
+          settings={{ ...settings, academicYear: activeAcademicYear }}
+          selectedClassId={resolvedSelectedClassId}
+          setSelectedClassId={handleSelectClassId}
+          annualPlans={annualPlans}
+          lessonPlans={lessonPlans}
+          offDates={calendar.offDates}
+          calendarOverrides={calendar.customOverrides}
+          onOpenAcademicCalendar={() => setActiveSubTab('calendar')}
+          selectedCalendarYear={activeCalendarYearKey}
+          onSelectCalendarYear={onSelectCalendarYear}
+        />
+      ) : activeSubTab === 'term_chart' ? (
+        <TermClassChartView
+          classes={classes}
+          subjects={subjects}
+          entries={entries}
+          settings={{ ...settings, academicYear: activeAcademicYear }}
+          selectedClassId={resolvedSelectedClassId}
+          setSelectedClassId={handleSelectClassId}
+          annualPlans={annualPlans}
+          offDates={calendar.offDates}
+          calendarOverrides={calendar.customOverrides}
+          onOpenAcademicCalendar={() => setActiveSubTab('calendar')}
+          selectedCalendarYear={activeCalendarYearKey}
+          onSelectCalendarYear={onSelectCalendarYear}
+        />
+      ) : (
+        <>
       {/* Header Card — Institutional Banner & KPI Strip */}
       <div className="bg-white/88 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/90 dark:border-emerald-500/20 p-4 sm:p-5 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
         {/* Dedicated Academic Calendar Year Slots (2026 & 2027) */}
@@ -725,6 +1026,47 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            {!readOnly && (
+              <>
+                <input
+                  ref={calendarFileInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                  onChange={e => void handleCalendarFileSelected(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={isParsingCalendarFile || isSaving}
+                  onClick={() => calendarFileInputRef.current?.click()}
+                  title={t(
+                    'Upload PDF, Word (.docx/.doc), or Excel (.xlsx/.csv) Academic Calendar to auto-update everywhere',
+                    'PDF, Word (.docx/.doc) বা Excel (.xlsx/.csv) একাডেমিক ক্যালেন্ডার আপলোড করে সব জায়গায় স্বয়ংক্রিয়ভাবে আপডেট করুন'
+                  )}
+                  className="px-3 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 rounded-xl flex items-center gap-1.5 disabled:opacity-60 cursor-pointer shadow-xs"
+                >
+                  {isParsingCalendarFile ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isParsingCalendarFile
+                      ? t('Reading File...', 'ফাইল পড়া হচ্ছে...')
+                      : t('Upload File (PDF/Word/Excel)', 'ফাইল আপলোড (PDF/Word/Excel)')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void downloadAcademicCalendarTemplateExcel(activeAcademicYear)}
+                  title={t('Download sample Excel template', 'নমুনা Excel টেমপ্লেট ডাউনলোড করুন')}
+                  className="px-2.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-200/70 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl flex items-center gap-1 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <span className="hidden sm:inline">{t('Template', 'টেমপ্লেট')}</span>
+                </button>
+              </>
+            )}
             {onOpenAnnualPlan && (
               <button
                 type="button"
@@ -863,6 +1205,24 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Calendar Import Error Banner */}
+        {calendarImportError && !pendingCalendarImport && (
+          <div className="no-print px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2 font-semibold">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>{calendarImportError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCalendarImportError(null)}
+              className="p-1 rounded hover:bg-black/10"
+              aria-label="Close error"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Notice Alert */}
         {noticeText && (
@@ -1781,6 +2141,398 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         initialExamTitle={whatsAppExamModal.examTitle}
         onSaveTemplates={!readOnly ? onUpdateWhatsAppTemplates : undefined}
       />
+
+      {/* Uploaded Academic Calendar File Review & Auto-Import Modal */}
+      {!readOnly && pendingCalendarImport && (() => {
+        const offCount = pendingCalendarImport.items.filter(i => i.isOffDay).length;
+        const examCount = pendingCalendarImport.items.filter(i => i.color === 'olive').length;
+        const activeCount = pendingCalendarImport.items.filter(i => !i.isOffDay).length;
+        const visibleRows = pendingCalendarImport.items.filter(item => {
+          if (pendingCalendarImport.filter === 'off') return item.isOffDay;
+          if (pendingCalendarImport.filter === 'exam') return item.color === 'olive';
+          if (pendingCalendarImport.filter === 'event') return !item.isOffDay && item.color !== 'olive';
+          return true;
+        });
+
+        const sourceBadgeLabel: Record<typeof pendingCalendarImport.source, string> = {
+          excel: 'Excel (.xlsx)',
+          csv: 'CSV',
+          word: 'Word (.docx)',
+          pdf: 'PDF',
+          ai: 'AI Smart Parser',
+        };
+
+        return (
+          <div
+            className="no-print fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-xs"
+            onClick={() => !isApplyingCalendarImport && setPendingCalendarImport(null)}
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-[#0c1420] rounded-2xl border border-stone-200 dark:border-emerald-500/25 shadow-2xl overflow-hidden"
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 bg-[#f7f5f0] dark:bg-[#08101a] flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Upload className="w-4 h-4 text-amber-600 shrink-0" />
+                    <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-white truncate">
+                      {t('Review Imported Academic Calendar', 'আপলোড করা একাডেমিক ক্যালেন্ডার যাচাই ও ইমপোর্ট')}
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/80 text-[#145343] dark:text-emerald-300 text-[10px] font-bold">
+                      {sourceBadgeLabel[pendingCalendarImport.source]}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 truncate">
+                    {pendingCalendarImport.fileName} · {t('Session', 'সেশন')} {activeAcademicYear}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isApplyingCalendarImport}
+                  onClick={() => setPendingCalendarImport(null)}
+                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-slate-200 shrink-0"
+                  aria-label="Close modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+                {/* Summary Counters */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-xl bg-[#f7f5f0] dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-2.5">
+                    <div className="text-[10px] font-semibold text-stone-500 dark:text-slate-400">
+                      {t('Total Dates Found', 'মোট তারিখ পাওয়া গেছে')}
+                    </div>
+                    <div className="text-lg font-extrabold font-mono text-stone-900 dark:text-white">
+                      {pendingCalendarImport.items.length}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 p-2.5">
+                    <div className="text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                      {t('Off-Days / Holidays', 'অফ-ডে / ছুটি')}
+                    </div>
+                    <div className="text-lg font-extrabold font-mono text-rose-700 dark:text-rose-300">
+                      {offCount}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-lime-50 dark:bg-lime-950/25 border border-lime-300 dark:border-lime-900/60 p-2.5">
+                    <div className="text-[10px] font-semibold text-lime-800 dark:text-lime-300">
+                      {t('Exam / Test Days', 'পরীক্ষা / মূল্যায়ন')}
+                    </div>
+                    <div className="text-lg font-extrabold font-mono text-lime-800 dark:text-lime-300">
+                      {examCount}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#eef5f2] dark:bg-emerald-950/30 border border-[#bfd5cc] dark:border-emerald-800/60 p-2.5">
+                    <div className="text-[10px] font-semibold text-[#145343] dark:text-emerald-300">
+                      {t('Active / Open Entries', 'সক্রিয় / খোলা দিন')}
+                    </div>
+                    <div className="text-lg font-extrabold font-mono text-[#145343] dark:text-emerald-300">
+                      {activeCount}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Warnings if any */}
+                {pendingCalendarImport.warnings.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                    {pendingCalendarImport.warnings.map((w, i) => (
+                      <div key={i} className="flex items-start gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                        <span>{w}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Import Mode & Auto-Sync Options */}
+                <div className="p-3.5 rounded-xl bg-[#f7f5f0]/80 dark:bg-[#08101a] border border-stone-200 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-stone-700 dark:text-slate-300 mr-1">
+                      {t('Import Mode:', 'ইমপোর্ট পদ্ধতি:')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingCalendarImport(prev => (prev ? { ...prev, mergeMode: 'merge' } : null))
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        pendingCalendarImport.mergeMode === 'merge'
+                          ? 'bg-[#145343] text-white border-[#145343]'
+                          : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {t('Merge with existing calendar', 'বিদ্যমান ক্যালেন্ডারের সাথে মার্জ')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingCalendarImport(prev => (prev ? { ...prev, mergeMode: 'replace' } : null))
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        pendingCalendarImport.mergeMode === 'replace'
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {t(`Replace entire ${activeAcademicYear} calendar`, `সম্পূর্ণ ${activeAcademicYear} ক্যালেন্ডার রিপ্লেস`)}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <label className="flex items-start gap-2 cursor-pointer text-[11px] text-stone-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={pendingCalendarImport.applyOffDays}
+                        onChange={e =>
+                          setPendingCalendarImport(prev =>
+                            prev ? { ...prev, applyOffDays: e.target.checked } : null
+                          )
+                        }
+                        className="mt-0.5 accent-[#145343]"
+                      />
+                      <span>
+                        <strong>{t('Update Off-Days automatically', 'অফ-ডে স্বয়ংক্রিয়ভাবে আপডেট')}</strong>
+                        <span className="block text-[10px] text-stone-500 dark:text-slate-400">
+                          {t('Recalculates Active Class Days, Monthly/Annual & Term Charts immediately.', 'সক্রিয় পাঠদিবস, মাসিক/বার্ষিক ও টার্ম চার্ট সাথে সাথে আপডেট হবে।')}
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2 cursor-pointer text-[11px] text-stone-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={pendingCalendarImport.autoSyncLessonPlans}
+                        onChange={e =>
+                          setPendingCalendarImport(prev =>
+                            prev ? { ...prev, autoSyncLessonPlans: e.target.checked } : null
+                          )
+                        }
+                        className="mt-0.5 accent-[#145343]"
+                      />
+                      <span>
+                        <strong>{t('Auto-sync all Annual Lesson Plans', 'সব Annual Lesson Plan স্বয়ংক্রিয়ভাবে সিঙ্ক')}</strong>
+                        <span className="block text-[10px] text-stone-500 dark:text-slate-400">
+                          {t('Shifts off-day conflicts & updates yearly class counts everywhere.', 'ছুটির দিনে পড়া ক্লাসের তারিখ সরে যাবে এবং মোট ক্লাস সংখ্যা আপডেট হবে।')}
+                        </span>
+                      </span>
+                    </label>
+
+                    {pendingCalendarImport.mergeMode === 'replace' && pendingCalendarImport.applyOffDays && (
+                      <label className="flex items-center gap-2 cursor-pointer text-[11px] text-stone-700 dark:text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={pendingCalendarImport.includeWeekendsInReplace}
+                          onChange={e =>
+                            setPendingCalendarImport(prev =>
+                              prev ? { ...prev, includeWeekendsInReplace: e.target.checked } : null
+                            )
+                          }
+                          className="accent-rose-600"
+                        />
+                        <span>{t('Auto-mark all Fridays & Saturdays as Off-Days', 'সব শুক্রবার ও শনিবার স্বয়ংক্রিয়ভাবে অফ-ডে রাখুন')}</span>
+                      </label>
+                    )}
+
+                    {pendingCalendarImport.detectedInstitutionTitle && (
+                      <label className="flex items-center gap-2 cursor-pointer text-[11px] text-stone-700 dark:text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={pendingCalendarImport.applyInstitutionTitle}
+                          onChange={e =>
+                            setPendingCalendarImport(prev =>
+                              prev ? { ...prev, applyInstitutionTitle: e.target.checked } : null
+                            )
+                          }
+                          className="accent-[#145343]"
+                        />
+                        <span className="truncate">
+                          {t('Update title:', 'প্রতিষ্ঠানের নাম আপডেট:')}{' '}
+                          <strong>{pendingCalendarImport.detectedInstitutionTitle}</strong>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                </div>
+
+                {/* Filter Tabs */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: t(`All (${pendingCalendarImport.items.length})`, `সব (${pendingCalendarImport.items.length})`) },
+                        { id: 'off', label: t(`Off-Days (${offCount})`, `অফ-ডে (${offCount})`) },
+                        { id: 'exam', label: t(`Exams (${examCount})`, `পরীক্ষা (${examCount})`) },
+                        { id: 'event', label: t('Events / Regular', 'ইভেন্ট / নিয়মিত') },
+                      ] as const
+                    ).map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() =>
+                          setPendingCalendarImport(prev => (prev ? { ...prev, filter: tab.id } : null))
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          pendingCalendarImport.filter === tab.id
+                            ? 'bg-[#145343] text-white'
+                            : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-stone-500 dark:text-slate-400">
+                    {t('You can edit any label, color, or Off-Day before importing.', 'ইমপোর্টের আগে যেকোনো বিবরণ, রঙ বা অফ-ডে বদলাতে পারবেন।')}
+                  </span>
+                </div>
+
+                {calendarImportError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 font-semibold">
+                    {calendarImportError}
+                  </div>
+                )}
+
+                {/* Editable Preview Table */}
+                <div className="border border-stone-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead className="sticky top-0 z-10 bg-[#f7f5f0] dark:bg-slate-900 border-b border-stone-200 dark:border-slate-800 text-stone-600 dark:text-slate-300">
+                        <tr>
+                          <th className="py-2 px-2.5 font-bold w-28">{t('Date', 'তারিখ')}</th>
+                          <th className="py-2 px-2.5 font-bold">{t('Event / Holiday / Program', 'ইভেন্ট / ছুটি / কার্যক্রম')}</th>
+                          <th className="py-2 px-2.5 font-bold w-36">{t('Color Track', 'রঙের ধরন')}</th>
+                          <th className="py-2 px-2.5 font-bold text-center w-20">{t('Off-Day', 'অফ-ডে')}</th>
+                          <th className="py-2 px-2 font-bold text-center w-10" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
+                        {visibleRows.map(item => (
+                          <tr key={item.date} className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40">
+                            <td className="py-1.5 px-2.5 font-mono font-bold tabular-nums text-stone-800 dark:text-slate-200 whitespace-nowrap">
+                              {item.date}
+                            </td>
+                            <td className="py-1.5 px-2.5">
+                              <input
+                                type="text"
+                                value={item.label}
+                                maxLength={180}
+                                onChange={e =>
+                                  handleUpdatePendingCalendarRow(item.date, { label: e.target.value })
+                                }
+                                className="w-full px-2 py-1 rounded border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-stone-900 dark:text-white text-[11px]"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2.5">
+                              <select
+                                value={item.color}
+                                onChange={e => {
+                                  const nextColor = e.target.value as CalendarTrackColor;
+                                  handleUpdatePendingCalendarRow(item.date, {
+                                    color: nextColor,
+                                    dateCellRed:
+                                      nextColor === 'red' || nextColor === 'yellow'
+                                        ? true
+                                        : item.dateCellRed,
+                                  });
+                                }}
+                                className="w-full px-1.5 py-1 rounded border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-stone-900 dark:text-white text-[11px]"
+                              >
+                                {COLOR_OPTIONS.map(opt => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.value.toUpperCase()}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-1.5 px-2.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={item.isOffDay}
+                                onChange={e =>
+                                  handleUpdatePendingCalendarRow(item.date, {
+                                    isOffDay: e.target.checked,
+                                  })
+                                }
+                                className="w-4 h-4 accent-rose-600 cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemovePendingCalendarRow(item.date)}
+                                className="p-1 text-stone-400 hover:text-rose-600 rounded cursor-pointer"
+                                title={t('Remove row', 'সারি বাদ দিন')}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                        {visibleRows.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-stone-400 dark:text-slate-500">
+                              {t('No matching rows in this filter.', 'এই ফিল্টারে কোনো তথ্য নেই।')}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-5 py-3 border-t border-stone-200 dark:border-slate-800 bg-[#f7f5f0] dark:bg-[#08101a] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void downloadAcademicCalendarTemplateExcel(activeAcademicYear)}
+                  className="px-3 py-2 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <span>{t('Download Excel Template', 'Excel টেমপ্লেট ডাউনলোড')}</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isApplyingCalendarImport}
+                    onClick={() => setPendingCalendarImport(null)}
+                    className="px-4 py-2 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-stone-200/70 dark:bg-slate-800 rounded-xl cursor-pointer"
+                  >
+                    {t('Cancel', 'বাতিল')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isApplyingCalendarImport || pendingCalendarImport.items.length === 0}
+                    onClick={() => void handleConfirmApplyCalendarImport()}
+                    className="px-4 py-2 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-xl flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  >
+                    {isApplyingCalendarImport ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isApplyingCalendarImport
+                        ? t('Importing & Syncing...', 'ইমপোর্ট ও সিঙ্ক হচ্ছে...')
+                        : t(
+                            `Import ${pendingCalendarImport.items.length} Dates & Sync Everywhere`,
+                            `${pendingCalendarImport.items.length}টি তারিখ ইমপোর্ট ও সব জায়গায় সিঙ্ক করুন`
+                          )}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+        </>
+      )}
     </div>
   );
 };
