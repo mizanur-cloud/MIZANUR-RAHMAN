@@ -37,6 +37,10 @@ import {
 } from '../data/academicCalendarRegistry';
 import { BENGALI_DAY_NAMES } from '../services/scheduleTiers';
 import { addWorksheetFromRecords } from '../services/exportExcel';
+import {
+  exportMonthlyAllClassesBySubjectsPdf,
+  exportMonthlyYearMatrixPdf,
+} from '../services/exportMonthlyChartDoc';
 import { useLanguage } from '../context/LanguageContext';
 import { useViewMode } from '../context/ViewModeContext';
 import {
@@ -48,6 +52,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  FileDown,
   Layers,
   Printer,
   Search,
@@ -231,7 +236,8 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [trendSubjectId, setTrendSubjectId] = useState<string>('ALL');
   const [inspectedSubjectRow, setInspectedSubjectRow] = useState<SubjectMonthlyMatrixRow | null>(null);
-  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | null>(null);
+  const isExporting = exportingFormat !== null;
   const [isDark, setIsDark] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   );
@@ -561,7 +567,8 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
   const axisTickColor = isDark ? '#94a3b8' : '#57534e';
 
   const handleExportExcel = async () => {
-    setIsExporting(true);
+    if (isExporting) return;
+    setExportingFormat('excel');
     try {
       const wb = new ExcelJS.Workbook();
       wb.creator = settings.schoolName || 'Smart Routine';
@@ -654,7 +661,48 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
         `Monthly_Class_Plan_Chart_${academicYear}_${selectedMonthDef.shortEn}.xlsx`
       );
     } finally {
-      setIsExporting(false);
+      setExportingFormat(null);
+    }
+  };
+
+  const handleExportPdfA4 = async () => {
+    if (isExporting) return;
+    setExportingFormat('pdf');
+    try {
+      if (tableView === 'year_matrix' || isAnnualView) {
+        await exportMonthlyYearMatrixPdf({
+          scopeView,
+          cls: activeClass,
+          subjectRows: filteredSubjectMatrix,
+          classRows: filteredAllClasses,
+          monthlyCalendarStats,
+          academicYear,
+          settings,
+          isBn,
+        });
+      } else {
+        const targetClasses =
+          scopeView === 'all_classes' && searchQuery.trim()
+            ? filteredAllClasses.map(r => r.cls)
+            : classes;
+        await exportMonthlyAllClassesBySubjectsPdf({
+          classes: targetClasses,
+          subjects,
+          subjectMap,
+          entries,
+          workingDays,
+          monthlyCalendarStats,
+          annualPlans,
+          lessonPlans,
+          monthDef: selectedMonthDef,
+          monthCalendar: activeMonthCalendar,
+          academicYear,
+          settings,
+          isBn,
+        });
+      }
+    } finally {
+      setExportingFormat(null);
     }
   };
 
@@ -751,12 +799,35 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
 
             <button
               type="button"
+              onClick={() => void handleExportPdfA4()}
+              disabled={
+                isExporting ||
+                (scopeView === 'single_class'
+                  ? filteredSubjectMatrix.length === 0
+                  : filteredAllClasses.length === 0)
+              }
+              className="px-2.5 py-1.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f4034] dark:bg-emerald-600 dark:hover:bg-emerald-700 rounded-xl flex items-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <FileDown className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {exportingFormat === 'pdf'
+                  ? t('Creating PDF…', 'PDF তৈরি হচ্ছে…')
+                  : 'PDF (A4)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleExportExcel()}
               disabled={isExporting}
-              className="px-2.5 py-1.5 text-xs font-semibold text-white bg-[#145343] hover:bg-[#0f4034] dark:bg-emerald-600 dark:hover:bg-emerald-700 rounded-xl flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-semibold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/50 hover:bg-[#dfece6] dark:hover:bg-emerald-900/50 border border-[#bfd5cc] dark:border-emerald-800/80 rounded-xl flex items-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>{isExporting ? t('Exporting…', 'এক্সপোর্ট…') : 'Excel'}</span>
+              <span>
+                {exportingFormat === 'excel'
+                  ? t('Exporting…', 'Excel তৈরি হচ্ছে…')
+                  : 'Excel (.xlsx)'}
+              </span>
             </button>
 
             <button
@@ -1293,29 +1364,50 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
             </p>
           </div>
 
-          <div className="no-print inline-flex items-center bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl p-0.5">
+          <div className="no-print flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setTableView('month_detail')}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                tableView === 'month_detail'
-                  ? 'bg-[#145343] dark:bg-emerald-600 text-white'
-                  : 'text-stone-600 dark:text-slate-300'
-              }`}
+              onClick={() => void handleExportPdfA4()}
+              disabled={
+                isExporting ||
+                (scopeView === 'single_class'
+                  ? filteredSubjectMatrix.length === 0
+                  : filteredAllClasses.length === 0)
+              }
+              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
             >
-              {t('Selected Month', 'নির্বাচিত মাস')}
+              <FileDown className="w-3.5 h-3.5" />
+              <span>
+                {exportingFormat === 'pdf'
+                  ? t('Creating PDF…', 'তৈরি হচ্ছে…')
+                  : 'PDF (A4)'}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTableView('year_matrix')}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                tableView === 'year_matrix'
-                  ? 'bg-[#145343] dark:bg-emerald-600 text-white'
-                  : 'text-stone-600 dark:text-slate-300'
-              }`}
-            >
-              {t('12-Month Matrix', '১২ মাসের চার্ট')}
-            </button>
+
+            <div className="inline-flex items-center bg-[#f7f5f0] dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl p-0.5">
+              <button
+                type="button"
+                onClick={() => setTableView('month_detail')}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  tableView === 'month_detail'
+                    ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                    : 'text-stone-600 dark:text-slate-300'
+                }`}
+              >
+                {t('Selected Month', 'নির্বাচিত মাস')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTableView('year_matrix')}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  tableView === 'year_matrix'
+                    ? 'bg-[#145343] dark:bg-emerald-600 text-white'
+                    : 'text-stone-600 dark:text-slate-300'
+                }`}
+              >
+                {t('12-Month Matrix', '১২ মাসের চার্ট')}
+              </button>
+            </div>
           </div>
         </div>
 

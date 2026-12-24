@@ -104,7 +104,7 @@ export interface AllClassesTermChartExportPayload {
   settings: SchoolSettings;
 }
 
-function safeFilePart(raw: string): string {
+export function safeFilePart(raw: string): string {
   return (raw || 'Class').trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Class';
 }
 
@@ -706,7 +706,7 @@ function drawFittedCanvasText(
   ctx.fillText(output, x, y, maxWidth);
 }
 
-interface PdfColumnDef {
+export interface PdfColumnDef {
   title: string;
   sub1?: string;
   sub2?: string;
@@ -718,11 +718,11 @@ interface PdfColumnDef {
   textColor?: string;
 }
 
-interface PdfRowDef {
+export interface PdfRowDef {
   cells: { primary: string; secondary?: string }[];
 }
 
-function renderPaginatedA4TablePdf(params: {
+export function renderPaginatedA4TablePdf(params: {
   title: string;
   subtitle: string;
   academicYear: string;
