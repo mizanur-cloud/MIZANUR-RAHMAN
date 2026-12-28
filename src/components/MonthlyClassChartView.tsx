@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
+import {
+  CARD_HOVER_SHADOW,
+  gridCardVariants,
+  gridContainerVariants,
+  SLOT_SPRING,
+  tableBodyVariants,
+  tableRowSlideVariants,
+  tableRowVariants,
+  viewPanelVariants,
+} from './motionVariants';
 import {
   Bar,
   BarChart,
@@ -737,6 +748,7 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="space-y-4">
       {/* Main Header & Filters Card */}
       <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-4 space-y-3.5 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
@@ -988,8 +1000,19 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
       </div>
 
       {/* 4-Metric KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5">
+      <motion.div
+        key={`kpi-${scopeView}-${isAnnualView ? 'yr' : selectedMonthIndex}-${activeClass?.id}-${academicYear}`}
+        variants={gridContainerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+      >
+        <motion.div
+          variants={gridCardVariants}
+          whileHover={{ y: -2, scale: 1.012, boxShadow: CARD_HOVER_SHADOW }}
+          transition={SLOT_SPRING}
+          className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 transition-colors hover:border-[#145343]/35 dark:hover:border-emerald-500/35"
+        >
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-stone-500 dark:text-slate-400">
             <span>
               {isAnnualView
@@ -1010,9 +1033,14 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
             {t('Exam:', 'পরীক্ষা:')}{' '}
             {isAnnualView ? annualCalendarTotals.examOnlyDays : activeMonthCalendar.examOnlyDays}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5">
+        <motion.div
+          variants={gridCardVariants}
+          whileHover={{ y: -2, scale: 1.012, boxShadow: CARD_HOVER_SHADOW }}
+          transition={SLOT_SPRING}
+          className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 transition-colors hover:border-[#145343]/35 dark:hover:border-emerald-500/35"
+        >
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-stone-500 dark:text-slate-400">
             <span>
               {isAnnualView
@@ -1029,9 +1057,14 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
               ? `${activeClass?.name || ''} · ${filteredSubjectMatrix.length} ${t('subjects', 'বিষয়')}`
               : `${filteredAllClasses.length} ${t('classes total', 'টি শ্রেণির মোট')}`}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5">
+        <motion.div
+          variants={gridCardVariants}
+          whileHover={{ y: -2, scale: 1.012, boxShadow: CARD_HOVER_SHADOW }}
+          transition={SLOT_SPRING}
+          className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 transition-colors hover:border-[#145343]/35 dark:hover:border-emerald-500/35"
+        >
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-stone-500 dark:text-slate-400">
             <span>
               {isAnnualView
@@ -1056,9 +1089,14 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                 )
               : t('No routine slots', 'কোনো স্লট নেই')}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5">
+        <motion.div
+          variants={gridCardVariants}
+          whileHover={{ y: -2, scale: 1.012, boxShadow: CARD_HOVER_SHADOW }}
+          transition={SLOT_SPRING}
+          className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-2xl border border-stone-200/85 dark:border-emerald-500/15 p-3.5 transition-colors hover:border-[#145343]/35 dark:hover:border-emerald-500/35"
+        >
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-stone-500 dark:text-slate-400">
             <span>
               {scopeView === 'single_class'
@@ -1078,8 +1116,8 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
               ? t(`periods in ${academicYear}`, `টি পিরিয়ড (${academicYear})`)
               : `${t('periods in', 'টি পিরিয়ড')} ${selectedMonthDef[isBn ? 'shortBn' : 'shortEn']}`}
           </div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
       {/* Weekday Breakdown Strip for Selected Month / Full Year */}
       <div className="bg-white/80 dark:bg-[#0c1420]/80 backdrop-blur-md rounded-xl border border-stone-200/80 dark:border-emerald-500/15 px-3.5 py-2.5 flex flex-wrap items-center gap-2 text-xs">
@@ -1411,9 +1449,17 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
           </div>
         </div>
 
+        <AnimatePresence mode="wait" initial={false}>
         {/* Single Class — Selected Month Detail Table */}
         {scopeView === 'single_class' && tableView === 'month_detail' && (
-          <div className="overflow-x-auto mobile-scroll-smooth">
+          <motion.div
+            key={`monthly-single-${activeClass?.id}-${selectedMonthIndex}-${academicYear}`}
+            variants={viewPanelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="overflow-x-auto mobile-scroll-smooth"
+          >
             <table className="w-full min-w-[760px] text-left border-collapse">
               <thead>
                 <tr className="bg-stone-50/90 dark:bg-slate-800/70 border-b border-stone-200 dark:border-slate-700 text-[11px] font-bold text-stone-600 dark:text-slate-300">
@@ -1434,12 +1480,18 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                   <th className="py-2.5 px-3 text-right no-print">{t('Dates', 'তারিখ')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70 text-xs">
+              <motion.tbody
+                variants={tableBodyVariants}
+                initial="hidden"
+                animate="visible"
+                className="divide-y divide-stone-100 dark:divide-slate-800/70 text-xs"
+              >
                 {filteredSubjectMatrix.map((row, idx) => {
                   const cell = row.byMonth[selectedMonthIndex];
                   return (
-                    <tr
+                    <motion.tr
                       key={row.subject.id}
+                      variants={tableRowSlideVariants}
                       onClick={() => setInspectedSubjectRow(row)}
                       className="hover:bg-[#eef5f2]/50 dark:hover:bg-emerald-950/20 transition-colors cursor-pointer"
                     >
@@ -1504,10 +1556,10 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                           <span>{t('View', 'দেখুন')}</span>
                         </button>
                       </td>
-                    </tr>
+                    </motion.tr>
                   );
                 })}
-              </tbody>
+              </motion.tbody>
               <tfoot>
                 <tr className="bg-stone-50 dark:bg-slate-800/80 border-t border-stone-200 dark:border-slate-700 text-xs font-extrabold">
                   <td colSpan={3} className="py-2.5 px-3 text-stone-800 dark:text-white">
@@ -1530,12 +1582,19 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                 </tr>
               </tfoot>
             </table>
-          </div>
+          </motion.div>
         )}
 
         {/* All Classes — Selected Month Summary Table */}
         {scopeView === 'all_classes' && tableView === 'month_detail' && (
-          <div className="overflow-x-auto mobile-scroll-smooth">
+          <motion.div
+            key={`monthly-all-${selectedMonthIndex}-${academicYear}`}
+            variants={viewPanelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="overflow-x-auto mobile-scroll-smooth"
+          >
             <table className="w-full min-w-[640px] text-left border-collapse">
               <thead>
                 <tr className="bg-stone-50/90 dark:bg-slate-800/70 border-b border-stone-200 dark:border-slate-700 text-[11px] font-bold text-stone-600 dark:text-slate-300">
@@ -1552,10 +1611,16 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                   <th className="py-2.5 px-3 text-right no-print">{t('Action', 'দেখুন')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70 text-xs">
+              <motion.tbody
+                variants={tableBodyVariants}
+                initial="hidden"
+                animate="visible"
+                className="divide-y divide-stone-100 dark:divide-slate-800/70 text-xs"
+              >
                 {filteredAllClasses.map((r, idx) => (
-                  <tr
+                  <motion.tr
                     key={r.cls.id}
+                    variants={tableRowSlideVariants}
                     className="hover:bg-[#eef5f2]/50 dark:hover:bg-emerald-950/20 transition-colors"
                   >
                     <td className="py-2.5 px-3 text-center font-mono text-stone-400 tabular-nums">
@@ -1588,16 +1653,23 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                         {t('View Subjects', 'বিষয় দেখুন')}
                       </button>
                     </td>
-                  </tr>
+                  </motion.tr>
                 ))}
-              </tbody>
+              </motion.tbody>
             </table>
-          </div>
+          </motion.div>
         )}
 
         {/* 12-Month Matrix Table (Single Class OR All Classes) */}
         {tableView === 'year_matrix' && (
-          <div className="overflow-x-auto mobile-scroll-smooth">
+          <motion.div
+            key={`monthly-matrix-${scopeView}-${scopeView === 'single_class' ? activeClass?.id : 'all'}-${academicYear}`}
+            variants={viewPanelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="overflow-x-auto mobile-scroll-smooth"
+          >
             <table className="w-full min-w-[920px] text-left border-collapse text-[11px]">
               <thead>
                 <tr className="bg-stone-50/90 dark:bg-slate-800/70 border-b border-stone-200 dark:border-slate-700 font-bold text-stone-600 dark:text-slate-300">
@@ -1637,11 +1709,17 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70 font-mono tabular-nums">
+              <motion.tbody
+                variants={tableBodyVariants}
+                initial="hidden"
+                animate="visible"
+                className="divide-y divide-stone-100 dark:divide-slate-800/70 font-mono tabular-nums"
+              >
                 {scopeView === 'single_class'
                   ? filteredSubjectMatrix.map(row => (
-                      <tr
+                      <motion.tr
                         key={row.subject.id}
+                        variants={tableRowVariants}
                         className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40"
                       >
                         <td className="sticky left-0 z-10 py-2 px-3 bg-white dark:bg-[#0c1420] font-sans font-bold text-stone-900 dark:text-white border-r border-stone-200 dark:border-slate-700">
@@ -1683,11 +1761,12 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                         <td className="py-2 px-2.5 text-center font-extrabold text-stone-900 dark:text-white bg-stone-50/70 dark:bg-slate-800/40 border-l border-stone-200 dark:border-slate-700">
                           {row.yearlyRoutinePeriods}
                         </td>
-                      </tr>
+                      </motion.tr>
                     ))
                   : filteredAllClasses.map(r => (
-                      <tr
+                      <motion.tr
                         key={r.cls.id}
+                        variants={tableRowVariants}
                         className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40"
                       >
                         <td className="sticky left-0 z-10 py-2 px-3 bg-white dark:bg-[#0c1420] font-sans font-bold text-stone-900 dark:text-white border-r border-stone-200 dark:border-slate-700">
@@ -1715,12 +1794,13 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
                         <td className="py-2 px-2.5 text-center font-extrabold text-stone-900 dark:text-white bg-stone-50/70 dark:bg-slate-800/40 border-l border-stone-200 dark:border-slate-700">
                           {r.yearlyPeriods}
                         </td>
-                      </tr>
+                      </motion.tr>
                     ))}
-              </tbody>
+              </motion.tbody>
             </table>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
 
       {/* Exact Dates & Lesson Plan Modal for Selected Subject + Month */}
@@ -1891,5 +1971,6 @@ export const MonthlyClassChartView: React.FC<MonthlyClassChartViewProps> = ({
         );
       })()}
     </div>
+    </MotionConfig>
   );
 };

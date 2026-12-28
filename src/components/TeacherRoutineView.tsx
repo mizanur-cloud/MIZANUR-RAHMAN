@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
+  CARD_HOVER_SHADOW,
+  compactCellVariants,
+  gridCellVariants,
+  SLOT_SPRING,
+  tableBodyVariants,
+  tableRowSlideVariants,
+  timetableBodyVariants,
+  timetableRowVariants,
+  viewPanelVariants,
+} from './motionVariants';
+import {
   DayOfWeek,
   PeriodTiming,
   RoutineConflict,
@@ -1321,10 +1332,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
         <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={`${selectedTeacher?.id}_table`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.11 }}
+          variants={viewPanelVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
         >
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -1366,8 +1377,13 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                     {!readOnly && <th className="no-print py-3 px-4 font-semibold text-right">Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                  {sortedEntries.map((entry, idx) => {
+                <motion.tbody
+                  variants={tableBodyVariants}
+                  initial="hidden"
+                  animate="visible"
+                  className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs"
+                >
+                  {sortedEntries.map(entry => {
                     const period = periodTimings.find(p => p.periodIndex === entry.periodIndex);
                     const cls = classMap.get(entry.classId);
                     const sec = cls?.sections.find(s => s.id === entry.sectionId);
@@ -1377,9 +1393,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                     return (
                       <motion.tr
                         key={entry.id}
-                        initial={{ opacity: 0, x: -6 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.16, delay: Math.min(0.16, idx * 0.015), ease: SLOT_EASE }}
+                        variants={tableRowSlideVariants}
                         className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${
                           hasConflict ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''
                         }`}
@@ -1440,7 +1454,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                       </motion.tr>
                     );
                   })}
-                </tbody>
+                </motion.tbody>
               </table>
             </div>
           )}
@@ -1450,10 +1464,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${selectedTeacher?.id}_mobile_grid`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.11 }}
+            variants={viewPanelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
             className="bg-white/92 dark:bg-[#0c1420]/90 backdrop-blur-md rounded-xl border border-stone-200/90 dark:border-emerald-500/20 overflow-hidden"
           >
             <table className="w-full table-fixed border-collapse text-left">
@@ -1493,16 +1507,20 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <motion.tbody
+                variants={timetableBodyVariants}
+                initial="hidden"
+                animate="visible"
+                className="divide-y divide-slate-100 dark:divide-slate-800/80"
+              >
                 {workingDays.map((day, dIdx) => (
-                  <tr key={day} className="align-stretch">
+                  <motion.tr key={day} variants={timetableRowVariants} className="align-stretch">
                     <td className="w-[34px] py-1 px-0.5 text-center align-middle font-bold text-[8px] text-slate-800 dark:text-slate-100 bg-slate-50/90 dark:bg-slate-800/55 border-r border-slate-200 dark:border-slate-700">
                       {day.slice(0, 3)}
                     </td>
 
-                    {allDisplayPeriods.map((period, pIdx) => {
+                    {allDisplayPeriods.map(period => {
                       const isBreak = period.isBreak || period.isLocked;
-                      const slotDelay = Math.min(0.14, dIdx * 0.014 + pIdx * 0.008);
 
                       if (isBreak) {
                         if (dIdx > 0) return null;
@@ -1537,9 +1555,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                           >
                             <motion.div
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.14, delay: slotDelay, ease: SLOT_EASE }}
+                              variants={compactCellVariants}
                               className="h-[46px] flex items-center justify-center text-slate-300 dark:text-slate-600 text-[6.5px] rounded border border-dashed border-slate-200/70 dark:border-slate-800"
                             >
                               Free
@@ -1563,10 +1579,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                           >
                             <motion.div
-                              initial={{ opacity: 0, y: 5 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
-                              whileTap={readOnly ? undefined : { scale: 0.96 }}
+                              variants={compactCellVariants}
+                              whileHover={{ y: -1.5, scale: 1.04, boxShadow: CARD_HOVER_SHADOW }}
+                              whileTap={readOnly ? undefined : { scale: 0.95 }}
+                              transition={SLOT_SPRING}
                               onClick={() => {
                                 if (!readOnly) {
                                   onOpenEditSlot(match.classId, match.sectionId, day, period.periodIndex);
@@ -1617,10 +1633,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                           className="p-[2px] text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0"
                         >
                           <motion.div
-                            initial={{ opacity: 0, y: 5 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.15, delay: slotDelay, ease: SLOT_EASE }}
-                            whileTap={readOnly ? undefined : { scale: 0.96 }}
+                            variants={compactCellVariants}
+                            whileHover={{ y: -1.5, scale: 1.04, boxShadow: CARD_HOVER_SHADOW }}
+                            whileTap={readOnly ? undefined : { scale: 0.95 }}
+                            transition={SLOT_SPRING}
                             onClick={() => {
                               if (!readOnly) {
                                 onOpenEditSlot(firstMatch.classId, firstMatch.sectionId, day, period.periodIndex);
@@ -1664,9 +1680,9 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                         </td>
                       );
                     })}
-                  </tr>
+                  </motion.tr>
                 ))}
-              </tbody>
+              </motion.tbody>
             </table>
           </motion.div>
         </AnimatePresence>
@@ -1674,10 +1690,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
         <AnimatePresence mode="wait">
         <motion.div
           key={`${selectedTeacher?.id}_grid`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.14 }}
+          variants={viewPanelVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
         >
           <div className="overflow-x-auto mobile-scroll-smooth">
@@ -1709,30 +1725,25 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                {workingDays.map((day, dIdx) => {
-                  const rowDelay = Math.min(0.24, dIdx * 0.042);
-                  return (
+              <motion.tbody
+                variants={timetableBodyVariants}
+                initial="hidden"
+                animate="visible"
+                className="divide-y divide-slate-100 dark:divide-slate-800/70"
+              >
+                {workingDays.map(day => (
                   <motion.tr
                     key={day}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
+                    variants={timetableRowVariants}
                     whileHover={{ scale: 1.004 }}
-                    transition={{
-                      duration: 0.24,
-                      delay: rowDelay,
-                      ease: SLOT_EASE,
-                      scale: { duration: 0.18, ease: SLOT_EASE },
-                    }}
                     className="group/row relative origin-center hover:z-10 hover:bg-emerald-50/35 dark:hover:bg-emerald-950/20 transition-colors duration-200"
                   >
                     <td className="sticky left-0 z-10 py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/95 dark:bg-slate-800/90 border-r border-slate-200 dark:border-slate-800 transition-[background-color,color,box-shadow] duration-200 group-hover/row:bg-emerald-50/95 dark:group-hover/row:bg-emerald-950/75 group-hover/row:text-[#145343] dark:group-hover/row:text-emerald-300 group-hover/row:shadow-[inset_2px_0_0_0_#10b981,inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_2px_0_0_0_#34d399,inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]">
                       {day}
                     </td>
 
-                    {allDisplayPeriods.map((period, pIdx) => {
+                    {allDisplayPeriods.map(period => {
                       const isBreak = period.isBreak || period.isLocked;
-                      const slotDelay = Math.min(0.32, rowDelay + pIdx * 0.009);
 
                       if (isBreak) {
                         return (
@@ -1741,9 +1752,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             className="p-1 text-center align-middle border-r border-amber-200/50 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/20 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                           >
                             <motion.div
-                              initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              transition={{ duration: 0.16, delay: slotDelay, ease: SLOT_EASE }}
+                              variants={gridCellVariants}
                               className="h-14 rounded-lg border border-dashed border-amber-200 dark:border-amber-800/60 flex flex-col items-center justify-center text-amber-700 dark:text-amber-300 cursor-not-allowed select-none"
                             >
                               <span className="text-[11px] font-bold">☕ টিফিন বিরতি</span>
@@ -1766,9 +1775,7 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                           >
                             <motion.div
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              transition={{ duration: 0.16, delay: slotDelay }}
+                              variants={gridCellVariants}
                               className="w-full h-14 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs text-slate-300 dark:text-slate-700 select-none"
                             >
                               Free
@@ -1790,11 +1797,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                             className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                           >
                             <motion.div
-                              initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
-                              whileHover={readOnly ? undefined : { y: -1.5, scale: 1.015 }}
-                              whileTap={readOnly ? undefined : { scale: 0.97 }}
+                              variants={gridCellVariants}
+                              whileHover={{ y: -3, scale: 1.028, boxShadow: CARD_HOVER_SHADOW }}
+                              whileTap={readOnly ? undefined : { scale: 0.965, y: -1 }}
+                              transition={SLOT_SPRING}
                               onClick={() => {
                                 if (!readOnly) {
                                   onOpenEditSlot(match.classId, match.sectionId, day, period.periodIndex);
@@ -1862,11 +1868,10 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                           className="p-1 text-center align-middle border-r border-slate-100 dark:border-slate-800/60 last:border-r-0 transition-shadow duration-200 group-hover/row:shadow-[inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)] last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(16,185,129,0.4),inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:last:group-hover/row:shadow-[inset_-1px_0_0_0_rgba(52,211,153,0.35),inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]"
                         >
                           <motion.div
-                            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            transition={{ duration: 0.18, delay: slotDelay, ease: SLOT_EASE }}
-                            whileHover={readOnly ? undefined : { y: -1.5, scale: 1.015 }}
-                            whileTap={readOnly ? undefined : { scale: 0.97 }}
+                            variants={gridCellVariants}
+                            whileHover={{ y: -3, scale: 1.028, boxShadow: CARD_HOVER_SHADOW }}
+                            whileTap={readOnly ? undefined : { scale: 0.965, y: -1 }}
+                            transition={SLOT_SPRING}
                             onClick={() => {
                               if (!readOnly) {
                                 onOpenEditSlot(firstMatch.classId, firstMatch.sectionId, day, period.periodIndex);
@@ -1941,9 +1946,8 @@ export const TeacherRoutineView: React.FC<TeacherRoutineViewProps> = ({
                       );
                     })}
                   </motion.tr>
-                  );
-                })}
-              </tbody>
+                ))}
+              </motion.tbody>
             </table>
           </div>
         </motion.div>

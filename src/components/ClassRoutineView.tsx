@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
+  timetableBodyVariants,
+  timetableRowVariants,
+  viewPanelVariants,
+} from './motionVariants';
+import {
   DayOfWeek,
   PeriodTiming,
   RoutineConflict,
@@ -2124,10 +2129,10 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
       <AnimatePresence mode="wait">
       <motion.div
         key={`${selectedClass?.id}_${selectedSection?.id}_grid`}
-        initial={{ opacity: 0, y: 12, scale: 0.99 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: 0.24, ease: SLOT_EASE }}
+        variants={viewPanelVariants}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
         className="bg-white/85 dark:bg-[#0c1420]/84 backdrop-blur-md rounded-xl border border-stone-200/85 dark:border-emerald-500/15 overflow-hidden"
       >
         <div className="overflow-x-auto">
@@ -2159,21 +2164,19 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+            <motion.tbody
+              variants={timetableBodyVariants}
+              initial="hidden"
+              animate="visible"
+              className="divide-y divide-slate-100 dark:divide-slate-800/70"
+            >
               {workingDays.map((day, dIdx) => {
                 const rowDelay = Math.min(0.24, dIdx * 0.042);
                 return (
                 <motion.tr
                   key={day}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  variants={timetableRowVariants}
                   whileHover={dragSource ? undefined : { scale: 1.004 }}
-                  transition={{
-                    duration: 0.24,
-                    delay: rowDelay,
-                    ease: SLOT_EASE,
-                    scale: { duration: 0.18, ease: SLOT_EASE },
-                  }}
                   className="group/row relative origin-center hover:z-10 hover:bg-emerald-50/35 dark:hover:bg-emerald-950/20 transition-colors duration-200"
                 >
                   <td className="py-2 px-3 font-bold text-xs text-slate-800 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800 transition-[background-color,color,box-shadow] duration-200 group-hover/row:bg-emerald-50/65 dark:group-hover/row:bg-emerald-950/35 group-hover/row:text-[#145343] dark:group-hover/row:text-emerald-300 group-hover/row:shadow-[inset_2px_0_0_0_#10b981,inset_0_1px_0_0_rgba(16,185,129,0.4),inset_0_-1px_0_0_rgba(16,185,129,0.4)] dark:group-hover/row:shadow-[inset_2px_0_0_0_#34d399,inset_0_1px_0_0_rgba(52,211,153,0.35),inset_0_-1px_0_0_rgba(52,211,153,0.35)]">
@@ -2535,7 +2538,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                 </motion.tr>
                 );
               })}
-            </tbody>
+            </motion.tbody>
           </table>
         </div>
       </motion.div>

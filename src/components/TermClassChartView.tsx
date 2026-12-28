@@ -1,6 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
+import {
+  CARD_HOVER_SHADOW,
+  gridCardVariants,
+  gridContainerVariants,
+  SLOT_SPRING,
+  tableBodyVariants,
+  tableRowSlideVariants,
+  viewPanelVariants,
+} from './motionVariants';
 import {
   AcademicCalendarDayOverride,
   AnnualSubjectPlan,
@@ -502,6 +512,7 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="space-y-4">
       {/* Header & Controls Card */}
       <div className="bg-white/90 dark:bg-[#0c1420]/90 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
@@ -746,13 +757,22 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
       </div>
 
       {/* 6-Term Calendar Active Days Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <motion.div
+        key={`term-summary-${academicYear}-${includeSplitExamClassDays}`}
+        variants={gridContainerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"
+      >
         {terms.map(term => {
           const stats = termCalendarStats[term.id];
           return (
-            <div
+            <motion.div
               key={term.id}
-              className="bg-white/90 dark:bg-[#0c1420]/90 rounded-xl border border-stone-200 dark:border-slate-800 p-3 space-y-1"
+              variants={gridCardVariants}
+              whileHover={{ y: -2, scale: 1.015, boxShadow: CARD_HOVER_SHADOW }}
+              transition={SLOT_SPRING}
+              className="bg-white/90 dark:bg-[#0c1420]/90 rounded-xl border border-stone-200 dark:border-slate-800 p-3 space-y-1 transition-colors hover:border-[#145343]/40 dark:hover:border-emerald-500/40"
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-xs font-extrabold text-stone-900 dark:text-white truncate">
@@ -779,13 +799,21 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
               <div className="text-[10px] text-stone-400 dark:text-slate-500 truncate">
                 Exam: {term.examPeriodLabel}
               </div>
-            </div>
+            </motion.div>
           );
         })}
-      </div>
+      </motion.div>
 
+      <AnimatePresence mode="wait" initial={false}>
       {scopeView === 'single_class' ? (
-        <>
+        <motion.div
+          key={`term-single-${activeClass?.id}-${academicYear}`}
+          variants={viewPanelVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="space-y-4"
+        >
           {/* Visual Stacked Distribution Bar Chart */}
           <div className="bg-white/90 dark:bg-[#0c1420]/90 rounded-2xl border border-stone-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -961,14 +989,20 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-slate-800/80">
+                <motion.tbody
+                  variants={tableBodyVariants}
+                  initial="hidden"
+                  animate="visible"
+                  className="divide-y divide-stone-100 dark:divide-slate-800/80"
+                >
                   {filteredSubjectRows.map(({ subject, counts }, idx) => {
                     const daysBn = counts.activeDays
                       .map(d => BENGALI_DAY_NAMES[d]?.slice(0, 3) || d.slice(0, 3))
                       .join(', ');
                     return (
-                      <tr
+                      <motion.tr
                         key={subject.id}
+                        variants={tableRowSlideVariants}
                         className="hover:bg-stone-50/80 dark:hover:bg-slate-800/40 transition-colors"
                       >
                         <td className="py-2.5 px-3.5 font-mono tabular-nums text-stone-400 dark:text-slate-500">
@@ -1014,10 +1048,10 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
                         <td className="py-2.5 px-3.5 text-right font-mono font-extrabold tabular-nums bg-emerald-50/40 dark:bg-emerald-950/20 text-[#145343] dark:text-emerald-300">
                           {counts.yearlyTotal}
                         </td>
-                      </tr>
+                      </motion.tr>
                     );
                   })}
-                </tbody>
+                </motion.tbody>
                 {filteredSubjectRows.length > 0 && (
                   <tfoot>
                     <tr className="bg-[#f7f5f0] dark:bg-slate-900 border-t-2 border-stone-200 dark:border-slate-700 font-extrabold text-stone-900 dark:text-white">
@@ -1057,10 +1091,17 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
               </table>
             </div>
           </div>
-        </>
+        </motion.div>
       ) : (
         /* All Classes Comparison Matrix */
-        <div className="bg-white/90 dark:bg-[#0c1420]/90 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden">
+        <motion.div
+          key={`term-all-${academicYear}`}
+          variants={viewPanelVariants}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="bg-white/90 dark:bg-[#0c1420]/90 rounded-2xl border border-stone-200 dark:border-slate-800 overflow-hidden"
+        >
           <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-extrabold text-stone-900 dark:text-white">
@@ -1112,10 +1153,16 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-slate-800/80">
+              <motion.tbody
+                variants={tableBodyVariants}
+                initial="hidden"
+                animate="visible"
+                className="divide-y divide-stone-100 dark:divide-slate-800/80"
+              >
                 {allClassesSummaryRows.map(row => (
-                  <tr
+                  <motion.tr
                     key={row.cls.id}
+                    variants={tableRowSlideVariants}
                     className="hover:bg-stone-50/80 dark:hover:bg-slate-800/40 transition-colors"
                   >
                     <td className="py-2.5 px-4">
@@ -1160,13 +1207,15 @@ export const TermClassChartView: React.FC<TermClassChartViewProps> = ({
                     <td className="py-2.5 px-4 text-right font-mono font-extrabold tabular-nums bg-emerald-50/40 dark:bg-emerald-950/20 text-[#145343] dark:text-emerald-300">
                       {row.yearlyTotal}
                     </td>
-                  </tr>
+                  </motion.tr>
                 ))}
-              </tbody>
+              </motion.tbody>
             </table>
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 };
