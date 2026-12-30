@@ -995,53 +995,68 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         />
       ) : (
         <>
-      {/* Header Card — Institutional Banner & KPI Strip */}
-      <div className="bg-white/88 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/90 dark:border-emerald-500/20 p-4 sm:p-5 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)]">
-        {/* Dedicated Academic Calendar Year Slots (2026 & 2027) */}
-        {onSelectCalendarYear && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200/80 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-                একাডেমিক ক্যালেন্ডার স্লট নির্বাচন:
-              </span>
+      {/* Header Card — Institutional Banner, Action Toolbar & KPI Strip */}
+      <div className="bg-white/88 dark:bg-[#0c1420]/88 backdrop-blur-md rounded-2xl border border-stone-200/90 dark:border-emerald-500/20 p-4 sm:p-5 space-y-4 shadow-[0_8px_28px_-18px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_36px_-18px_rgba(0,0,0,0.65)] min-w-0">
+        {/* Top Row: School Identity + Year Slot Selector */}
+        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3.5 min-w-0">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-11 h-11 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/65 border border-[#bfd5cc] dark:border-emerald-600/40 flex items-center justify-center shrink-0 mt-0.5">
+              <Calendar className="w-5 h-5 text-[#145343] dark:text-emerald-400" />
             </div>
-            <div className="inline-flex items-center gap-1.5 bg-[#f7f5f0] dark:bg-[#08101a] p-1 rounded-xl border border-stone-200 dark:border-slate-700/80">
-              {SUPPORTED_CALENDAR_YEARS.map(yearOpt => {
-                const isSelected = activeCalendarYearKey === yearOpt;
-                return (
-                  <button
-                    key={yearOpt}
-                    type="button"
-                    onClick={() => onSelectCalendarYear(yearOpt)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#145343] dark:bg-emerald-600 text-white shadow-xs'
-                        : 'text-stone-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5 shrink-0" />
-                    <span>Academic Calendar {yearOpt}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-[#145343] dark:text-emerald-400 shrink-0" />
-              <h1 className="text-base sm:text-xl font-bold text-stone-900 dark:text-white tracking-tight">
-                {calendar.institutionTitle || 'Icon Dreams School & College, Rangpur'} — Academic Calendar {activeAcademicYear}
+            <div className="min-w-0 flex-1 space-y-1">
+              <h1 className="text-lg sm:text-xl lg:text-[22px] font-extrabold text-stone-900 dark:text-white tracking-tight leading-snug break-words">
+                {calendar.institutionTitle || 'Icon Dreams School & College, Rangpur'}
               </h1>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold text-[#145343] dark:text-emerald-400">
+                <span>Academic Calendar {activeAcademicYear}</span>
+                <span aria-hidden="true" className="text-stone-300 dark:text-slate-600">·</span>
+                <span className="text-stone-600 dark:text-slate-300 font-medium tabular-nums">
+                  {t(`${totalActiveDays} active days`, `${totalActiveDays}টি সক্রিয় পাঠদিবস`)}
+                </span>
+                <span aria-hidden="true" className="text-stone-300 dark:text-slate-600">·</span>
+                <span className="text-rose-600 dark:text-rose-400 font-medium tabular-nums">
+                  {t(`${totalOffDays} off days`, `${totalOffDays}টি ছুটি`)}
+                </span>
+              </div>
+              <p className="text-xs text-stone-500 dark:text-slate-400 leading-relaxed max-w-4xl pt-0.5">
+                ক্যালেন্ডারের <strong className="text-[#0077b6] dark:text-sky-400">নিয়মিত ও একাডেমিক কার্যক্রম (Blue)</strong> দিন অনুযায়ী সক্রিয় পাঠদিবস হিসাব হয় এবং <strong className="text-rose-700 dark:text-rose-400">SELECT</strong> ঘরে টিক দেওয়া ছুটি বাদ দিয়ে রুটিনের সাথে সমন্বয় করে সকল বিষয়ের বার্ষিক মোট ক্লাস সংখ্যা নির্ধারিত হয়।
+              </p>
             </div>
-            <p className="text-xs text-stone-500 dark:text-slate-400 mt-1">
-              ক্যালেন্ডারের <strong className="text-[#0077b6] dark:text-sky-400">নিয়মিত ও একাডেমিক কার্যক্রম (Blue)</strong> দিন অনুযায়ী সক্রিয় পাঠদিবস হিসাব হয় এবং <strong className="text-rose-700 dark:text-rose-400">SELECT</strong> ঘরে টিক দেওয়া ছুটি বাদ দিয়ে রুটিনের সাথে সমন্বয় করে সকল বিষয়ের বার্ষিক মোট ক্লাস সংখ্যা নির্ধারিত হয়।
-            </p>
           </div>
 
-          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+          {onSelectCalendarYear && (
+            <div className="no-print shrink-0 flex flex-col items-start md:items-end gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                {t('Academic Session', 'ক্যালেন্ডার সেশন')}
+              </span>
+              <div className="inline-flex items-center gap-1 bg-[#f7f5f0] dark:bg-[#08101a] p-1 rounded-xl border border-stone-200 dark:border-slate-700/80">
+                {SUPPORTED_CALENDAR_YEARS.map(yearOpt => {
+                  const isSelected = activeCalendarYearKey === yearOpt;
+                  return (
+                    <button
+                      key={yearOpt}
+                      type="button"
+                      onClick={() => onSelectCalendarYear(yearOpt)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#145343] dark:bg-emerald-600 text-white shadow-xs'
+                          : 'text-stone-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      <span>{yearOpt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Action Toolbar — Full-width, cleanly grouped, wraps gracefully without overflow */}
+        <div className="no-print pt-3 border-t border-stone-200/80 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5 min-w-0">
+          {/* Left Group: History & File Import */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {!readOnly && undoRedo && (
               <UndoRedoControls
                 canUndo={undoRedo.canUndo}
@@ -1072,12 +1087,12 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                     'Upload PDF, Word (.docx/.doc), or Excel (.xlsx/.csv) Academic Calendar to auto-update everywhere',
                     'PDF, Word (.docx/.doc) বা Excel (.xlsx/.csv) একাডেমিক ক্যালেন্ডার আপলোড করে সব জায়গায় স্বয়ংক্রিয়ভাবে আপডেট করুন'
                   )}
-                  className="px-3 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 rounded-xl flex items-center gap-1.5 disabled:opacity-60 cursor-pointer shadow-xs"
+                  className="h-9 px-3 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 cursor-pointer shadow-xs transition-colors"
                 >
                   {isParsingCalendarFile ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                   ) : (
-                    <Upload className="w-3.5 h-3.5" />
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>
                     {isParsingCalendarFile
@@ -1089,20 +1104,24 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                   type="button"
                   onClick={() => void downloadAcademicCalendarTemplateExcel(activeAcademicYear)}
                   title={t('Download sample Excel template', 'নমুনা Excel টেমপ্লেট ডাউনলোড করুন')}
-                  className="px-2.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-200/70 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl flex items-center gap-1 cursor-pointer"
+                  className="h-9 px-3 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-[#f7f5f0] dark:bg-slate-800 hover:bg-stone-200/70 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                  <span className="hidden sm:inline">{t('Template', 'টেমপ্লেট')}</span>
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <span>{t('Template', 'টেমপ্লেট')}</span>
                 </button>
               </>
             )}
+          </div>
+
+          {/* Right Group: Navigation, PDF Exports, WhatsApp Notice & Print */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {onOpenAnnualPlan && (
               <button
                 type="button"
                 onClick={onOpenAnnualPlan}
-                className="px-3 py-2 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dfece6] border border-[#bfd5cc] dark:border-emerald-800 rounded-xl flex items-center gap-1.5"
+                className="h-9 px-3 text-xs font-bold text-[#145343] dark:text-emerald-300 bg-[#eef5f2] dark:bg-emerald-950/60 hover:bg-[#dfece6] dark:hover:bg-emerald-900/60 border border-[#bfd5cc] dark:border-emerald-800 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>Annual Lesson Plan</span>
               </button>
             )}
@@ -1110,12 +1129,12 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               type="button"
               disabled={isExportingPdf}
               onClick={() => void handleDownloadCalendarPdf([1, 2, 3, 4])}
-              className="px-3 py-2 text-xs font-bold text-white bg-indigo-700 hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 rounded-xl flex items-center gap-1.5 disabled:opacity-60"
+              className="h-9 px-3 text-xs font-bold text-white bg-indigo-700 hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 cursor-pointer transition-colors"
             >
               {isExportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               ) : (
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>{selectedQuarter === 'all' ? 'PDF ডাউনলোড (A4)' : 'পূর্ণ বছর PDF (A4)'}</span>
             </button>
@@ -1124,78 +1143,91 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 type="button"
                 disabled={isExportingPdf}
                 onClick={() => void handleDownloadCalendarPdf([selectedQuarter])}
-                className="px-3 py-2 text-xs font-bold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 rounded-xl flex items-center gap-1.5 disabled:opacity-60"
+                className="h-9 px-3 text-xs font-bold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 cursor-pointer transition-colors"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>Q{selectedQuarter} PDF (A4)</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setWhatsAppExamModal({ open: true })}
-              className="px-3 py-2 text-xs font-bold text-white bg-[#16a34a] hover:bg-[#15803d] rounded-xl flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 text-xs font-bold text-white bg-[#16a34a] hover:bg-[#15803d] rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>Exam Notice (WhatsApp)</span>
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>Exam Notice</span>
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3 py-2 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl flex items-center gap-1.5"
+              className="h-9 px-3 text-xs font-bold text-white bg-[#145343] hover:bg-[#0f3f33] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
-              <Printer className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5 shrink-0" />
               <span>প্রিন্ট করুন</span>
             </button>
           </div>
         </div>
 
         {/* 4-Column Tabular KPI Strip */}
-        <div className={`grid gap-3 ${isMobileView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
-          <div className="rounded-xl bg-[#f7f5f0] dark:bg-[#08101a] border border-stone-200/80 dark:border-slate-800 p-3">
+        <div className={`grid gap-3 min-w-0 ${isMobileView ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
+          <div className="min-w-0 rounded-xl bg-[#f7f5f0] dark:bg-[#08101a] border border-stone-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-1">
             <div className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
               মোট ক্যালেন্ডার দিন ({activeAcademicYear})
             </div>
-            <div className="mt-1 text-xl font-bold font-mono tabular-nums text-stone-900 dark:text-white">
+            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-white leading-tight">
               {totalDays} দিন
             </div>
-            <div className="mt-0.5 text-[10px] font-mono tabular-nums text-stone-500 dark:text-slate-400">
-              পরীক্ষা: {calendarStats.totalExamOnlyDays} · বিশেষ/অনুষ্ঠান: {calendarStats.totalEventOnlyDays} দিন
+            <div className="text-[10.5px] font-mono tabular-nums text-stone-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span className="whitespace-nowrap">পরীক্ষা: {calendarStats.totalExamOnlyDays}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">বিশেষ/অনুষ্ঠান: {calendarStats.totalEventOnlyDays} দিন</span>
             </div>
           </div>
 
-          <div className="rounded-xl bg-rose-50/80 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/60 p-3">
+          <div className="min-w-0 rounded-xl bg-rose-50/80 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/60 p-3.5 flex flex-col justify-between gap-1">
             <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
               সিলেক্টেড অফ-ডে (Off Days)
             </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300 leading-tight">
                 {totalOffDays} দিন
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-rose-600/80 dark:text-rose-400">
+              <span className="text-[10.5px] font-semibold text-rose-600/85 dark:text-rose-400 whitespace-nowrap">
                 লেসন প্ল্যানে বাদ
               </span>
             </div>
+            <div className="text-[10.5px] text-rose-600/75 dark:text-rose-400/80">
+              মোট দিনের {totalDays > 0 ? Math.round((totalOffDays / totalDays) * 100) : 0}% ছুটি
+            </div>
           </div>
 
-          <div className="rounded-xl bg-[#eef5f2] dark:bg-emerald-950/30 border border-[#bfd5cc] dark:border-emerald-800/60 p-3">
+          <div className="min-w-0 rounded-xl bg-[#eef5f2] dark:bg-emerald-950/30 border border-[#bfd5cc] dark:border-emerald-800/60 p-3.5 flex flex-col justify-between gap-1">
             <div className="text-[11px] font-semibold text-[#145343] dark:text-emerald-300">
               সক্রিয় পাঠদিবস (নিয়মিত ও একাডেমিক)
             </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-xl font-bold font-mono tabular-nums text-[#145343] dark:text-emerald-300">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#145343] dark:text-emerald-300 leading-tight">
                 {totalActiveDays} দিন
               </span>
-              <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+              <span className="text-[10.5px] font-semibold text-sky-700 dark:text-sky-300 whitespace-nowrap">
                 Blue ট্র্যাক
               </span>
             </div>
-            <div className="mt-1 text-[10px] font-mono tabular-nums text-stone-600 dark:text-slate-300 leading-tight">
-              রবি {calendarStats.weekdayCounts.Sunday} · সোম {calendarStats.weekdayCounts.Monday} · মঙ্গল {calendarStats.weekdayCounts.Tuesday} · বুধ {calendarStats.weekdayCounts.Wednesday} · বৃহঃ {calendarStats.weekdayCounts.Thursday}
+            <div className="text-[10.5px] font-mono tabular-nums text-stone-600 dark:text-slate-300 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight">
+              <span className="whitespace-nowrap">রবি {calendarStats.weekdayCounts.Sunday}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">সোম {calendarStats.weekdayCounts.Monday}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">মঙ্গল {calendarStats.weekdayCounts.Tuesday}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">বুধ {calendarStats.weekdayCounts.Wednesday}</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">বৃহঃ {calendarStats.weekdayCounts.Thursday}</span>
             </div>
           </div>
 
           <div
-            className={`rounded-xl border p-3 ${
+            className={`min-w-0 rounded-xl border p-3.5 flex flex-col justify-between gap-1 ${
               planConflictSummary.conflictingSlots > 0
                 ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800'
                 : 'bg-[#f7f5f0] dark:bg-[#08101a] border-stone-200/80 dark:border-slate-800'
@@ -1204,7 +1236,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
             <div className="text-[11px] font-semibold text-stone-600 dark:text-slate-300">
               লেসন প্ল্যান তারিখ সিঙ্ক স্ট্যাটাস
             </div>
-            <div className="mt-1 flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               {planConflictSummary.conflictingSlots > 0 ? (
                 <>
                   <span className="text-sm font-bold font-mono tabular-nums text-amber-800 dark:text-amber-300">
@@ -1215,7 +1247,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                       type="button"
                       disabled={isSyncingPlans}
                       onClick={() => void handleSyncLessonPlans()}
-                      className="px-2 py-1 text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg flex items-center gap-1 shrink-0"
+                      className="px-2.5 py-1 text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {isSyncingPlans ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -1227,10 +1259,15 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                   )}
                 </>
               ) : (
-                <span className="text-sm font-bold text-[#145343] dark:text-emerald-400">
+                <span className="text-base font-bold text-[#145343] dark:text-emerald-400">
                   সব তারিখ অফ-ডে মুক্ত
                 </span>
               )}
+            </div>
+            <div className="text-[10.5px] text-stone-500 dark:text-slate-400">
+              {planConflictSummary.conflictingSlots > 0
+                ? 'সিঙ্ক করলে স্বয়ংক্রিয়ভাবে পরবর্তী ক্লাস দিনে সরে যাবে'
+                : 'রুটিন ও ক্যালেন্ডার সম্পূর্ণ সমন্বিত'}
             </div>
           </div>
         </div>
